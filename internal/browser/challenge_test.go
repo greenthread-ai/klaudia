@@ -71,6 +71,17 @@ func TestChallengePageLeavesRealPagesAlone(t *testing.T) {
 		t.Errorf("a short ordinary page was taken for a challenge (%s)", name)
 	}
 
+	// airwallex.com/app/login, measured: a real, thin login page that carries
+	// the scripts both vendors put on pages they serve normally.
+	tagged := Snapshot{
+		Title:    "Airwallex",
+		HTML:     `<html><head><title>Airwallex</title><script src="https://js.datadome.co/tags.js"></script></head><body><form><h1>Log in to your account</h1></form><script>(function(){var a=document.createElement('script');a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.head.appendChild(a)})()</script></body></html>`,
+		Markdown: "# Log in to your account\n\nBusiness email\n\nPassword\n\nLog in",
+	}
+	if name, ok := ChallengePage(&tagged); ok {
+		t.Errorf("a login page carrying vendor bot-detection scripts was taken for a challenge (%s)", name)
+	}
+
 	if name, ok := ChallengePage(nil); ok {
 		t.Errorf("a missing snapshot was taken for a challenge (%s)", name)
 	}

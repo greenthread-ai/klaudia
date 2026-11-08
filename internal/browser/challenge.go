@@ -25,16 +25,27 @@ const challengeTextLimit = 2000
 // the user can be told which wall they are being asked to climb. Matched
 // case-insensitively against the serialised document, which is where an iframe
 // src lives even when nothing of it renders.
+//
+// A marker must name the interstitial, not the vendor. Both vendors also tag
+// ordinary pages: Cloudflare injects /cdn-cgi/challenge-platform/scripts/jsd/
+// main.js (its background bot detection) into pages it serves normally, and
+// DataDome's js.datadome.co/tags.js runs on every page of a site it protects.
+// Measured on airwallex.com/app/login: a 200, titled "Airwallex", carrying the
+// jsd script, and thin enough — it is a login form — to pass the text test.
+// The bare "cdn-cgi/challenge-platform" prefix took it for a challenge, opened
+// a window, and then waited out the whole budget on a page with nothing to
+// solve, because the cleared page carried the same script. The interstitial
+// itself loads from .../challenge-platform/h/ and sets window._cf_chl_opt.
 var challengeMarkers = []struct {
 	name   string
 	needle string
 }{
-	{"a Cloudflare challenge", "cdn-cgi/challenge-platform"},
+	{"a Cloudflare challenge", "cdn-cgi/challenge-platform/h/"},
+	{"a Cloudflare challenge", "_cf_chl_opt"},
 	{"a Cloudflare challenge", "just a moment..."},
 	{"a Cloudflare challenge", "checking your browser before accessing"},
 	{"a Cloudflare challenge", "enable javascript and cookies to continue"},
 	{"a DataDome captcha", "captcha-delivery.com"},
-	{"a DataDome captcha", "datadome"},
 	{"Reddit's human check", "prove your humanity"},
 	{"Google's unusual-traffic check", "our systems have detected unusual traffic"},
 	{"a reCAPTCHA", "google.com/recaptcha"},
