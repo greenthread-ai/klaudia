@@ -118,6 +118,7 @@ func DefaultRegistry(executor sandbox.Executor, opts ...RegOption) (*Registry, e
 		{"BrowserFetch", func() (Tool, error) { return NewBrowserFetch(engine) }},
 		{"BrowserNavigate", func() (Tool, error) { return NewBrowserNavigate(engine) }},
 		{"BrowserSnapshot", func() (Tool, error) { return NewBrowserSnapshot(engine) }},
+		{"BrowserScreenshot", func() (Tool, error) { return NewBrowserScreenshot(engine) }},
 	}
 	// LSP code-intel tools are registered only when a language-server pool is
 	// supplied (i.e. the interactive/headless CLI, not bare tests). The ones

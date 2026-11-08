@@ -34,7 +34,7 @@ var summaryKey = map[string]string{
 	"Diagnostics": "file", "Definition": "file", "References": "file", "WorkspaceSymbol": "query",
 	"Implementation": "file", "Hover": "file", "DocumentSymbols": "file", "Rename": "file",
 	"Glob": "pattern", "Grep": "pattern",
-	"BrowserSearch": "query", "BrowserFetch": "url", "BrowserNavigate": "url",
+	"BrowserSearch": "query", "BrowserFetch": "url", "BrowserNavigate": "url", "BrowserScreenshot": "url",
 	"Skill": "name", "ToolSearch": "query",
 }
 

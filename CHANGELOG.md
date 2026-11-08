@@ -5,6 +5,36 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **`BrowserScreenshot`.** The model can now see a page, not just read it: a
+  PNG of the viewport, or with `full_page` the whole scrollable page as one
+  image (the content size measured and captured beyond the viewport, as
+  DevTools' "Capture full size screenshot" does), and with `width` the page
+  laid out at that many CSS pixels to check a responsive design. The width
+  defaults to 1280: headless Chrome's own window is about 756 px, narrow
+  enough that airwallex.com's two-column login page had collapsed to one. The width
+  override is cleared after the capture, so the shared browser goes back to
+  its own width for every other tool. The image is scaled to 2000 px on its
+  longest side like any other, so a long full page shows its layout but not
+  small text, and the result says so. A session had hand-written a Playwright
+  script through Bash to get the same thing. A page that scrolls inside its
+  own container rather than the document comes out the height of the
+  viewport, because that is the document's height.
+
+### Fixed
+- **A BrowserFetch no longer opens a challenge window for a page with no
+  challenge on it.** Cloudflare adds its bot-detection script
+  (`/cdn-cgi/challenge-platform/scripts/jsd/main.js`) to pages it serves
+  normally, and the check took any `cdn-cgi/challenge-platform` path as an
+  interstitial. A login page is also thin enough to pass the text test, so
+  `airwallex.com/app/login` (a 200, titled "Airwallex") was taken for a
+  challenge. The window opened on the real page, which carried the same
+  script, and the fetch waited out its two minutes for a challenge that was
+  never there. The check now looks for what only the interstitial loads
+  (`challenge-platform/h/`, `_cf_chl_opt`). The bare `datadome` marker went
+  for the same reason (DataDome's `tags.js` runs on every page of a site it
+  protects); its captcha is still recognised by `captcha-delivery.com`.
+
 ## v0.7.2 — 2026-11-04
 
 ### Fixed

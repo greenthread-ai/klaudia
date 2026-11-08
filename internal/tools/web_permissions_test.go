@@ -16,7 +16,8 @@ func TestWebToolsArePermissionGated(t *testing.T) {
 	wf, _ := NewBrowserFetch(nil)
 	bn, _ := NewBrowserNavigate(nil)
 	bs, _ := NewBrowserSnapshot(nil)
-	web := []Tool{ws, wf, bn, bs}
+	bss, _ := NewBrowserScreenshot(nil)
+	web := []Tool{ws, wf, bn, bs, bss}
 
 	cases := []struct {
 		mode permission.Mode
@@ -52,6 +53,10 @@ func TestWebToolsReturnErrorWhenBrowserEngineMissing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	bss, err := NewBrowserScreenshot(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	cases := []struct {
 		name string
@@ -62,6 +67,7 @@ func TestWebToolsReturnErrorWhenBrowserEngineMissing(t *testing.T) {
 		{"BrowserFetch", wf, json.RawMessage(`{"url":"https://example.com"}`)},
 		{"BrowserNavigate", bn, json.RawMessage(`{"url":"https://example.com"}`)},
 		{"BrowserSnapshot", bs, json.RawMessage(`{}`)},
+		{"BrowserScreenshot", bss, json.RawMessage(`{"full_page":true}`)},
 	}
 
 	for _, tc := range cases {
