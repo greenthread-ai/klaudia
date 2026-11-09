@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.8.0 — 2026-11-09
+
 ### Added
 - **`BrowserScreenshot`.** The model can now see a page, not just read it: a
   PNG of the viewport, or with `full_page` the whole scrollable page as one
