@@ -10,6 +10,7 @@ import (
 
 	"github.com/charmbracelet/colorprofile"
 
+	"github.com/greenthread-ai/klaudia/internal/tools"
 	"github.com/greenthread-ai/klaudia/pkg/agent"
 )
 
@@ -73,6 +74,11 @@ func gallerySession(t *testing.T, theme string) string {
 	tool("Bash", map[string]any{"command": "make build/test/test_core 2>&1 | grep -E 'error|warning' | head -20"},
 		strings.Repeat("cc -std=c17 -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes -Wvla -Wformat=2 -Werror -Iinclude -Ithird_party/sqlite -Isrc/core -Ibuild/gen -DMEM_HAVE_METAL -O2 -g -DMEM_ENABLE_TEST_HOOKS -c tests/c/test_core.c -o build/test/obj/tests/c/test_core.o\n", 3)+
 			"cpu-neon batched parity: 480 searches, 367 submissions, 184 batched queries, mismatches 0\nconcurrency: 144367 check", false)
+	ev(agent.Event{Type: agent.EventToolUse, ToolName: "Bash", ToolUseID: "py", Input: map[string]any{"command": "python3 tools/add_batching.py src/core/engine.c"}})
+	ev(agent.Event{Type: agent.EventToolResult, ToolName: "Bash", ToolUseID: "py", Content: "inserted 1 section",
+		Data: map[string]any{"changed": []tools.FileChange{{Path: "src/core/engine.c", Known: true,
+			Before: "static mem_status scratch_get(mem_db *db);\n\nint run(void) {\n    return 0;\n}\n",
+			After:  "static mem_status scratch_get(mem_db *db);\n\n/* batching */\nstatic void coalesce(mem_db *db);\n\nint run(void) {\n    return 0;\n}\n"}}}})
 	say("Wiring is clean. Now the complete suite: tests, both sanitizers, Metal and the SDK.")
 	ev(agent.Event{Type: agent.EventToolUse, ToolName: "Bash", ToolUseID: "live",
 		Input: map[string]any{"command": "make test && make sanitize && make tsan && make test-metal && make sdk-test"}})

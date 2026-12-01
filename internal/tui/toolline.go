@@ -275,7 +275,7 @@ func (m *Model) renderToolResult(ev agent.Event, p *pendingTool, seq int) {
 		return
 	case ev.IsError:
 		head(markErr)
-		m.appendPreview(s, indent, errStyle, seq)
+		m.appendLine(nest(joinBlocks(previewBlock(s, indent, errStyle, seq), m.changesBlock(bashChanges(ev.Data)))))
 		return
 	case ev.ToolName == "TodoWrite":
 		head(markOK, todoResultLine(s))
@@ -309,6 +309,10 @@ func (m *Model) renderToolResult(ev agent.Event, p *pendingTool, seq int) {
 		return
 	}
 	head(markOK)
+	if changes := m.changesBlock(bashChanges(ev.Data)); changes != "" {
+		m.appendLine(nest(joinBlocks(previewBlock(s, indent, toolStyle, seq), changes)))
+		return
+	}
 	// Syntax-highlight fenced code in results, else truncated plain text. Skip
 	// the Markdown path for cat -n line-numbered output: glamour treats it as
 	// prose and reflows every line into one run-on block.
@@ -325,6 +329,14 @@ func (m *Model) appendPreview(s, indent string, style interface{ Render(...strin
 	if s == "completed" {
 		return
 	}
+	m.appendLine(nest(previewBlock(s, indent, style, seq)))
+}
+
+// previewBlock is a result's text clipped for display, un-nested.
+func previewBlock(s, indent string, style interface{ Render(...string) string }, seq int) string {
+	if s == "completed" {
+		return ""
+	}
 	clipped, dropped := clipPreview(condenseCommands(s), maxPreviewLines, maxPreviewRunes)
 	lines := strings.Split(clipped, "\n")
 	for i, l := range lines {
@@ -333,7 +345,7 @@ func (m *Model) appendPreview(s, indent string, style interface{ Render(...strin
 	if dropped > 0 {
 		lines = append(lines, indent+hintStyle.Render(fmt.Sprintf("… %d more lines · /last %d for all of it", dropped, seq)))
 	}
-	m.appendLine(nest(strings.Join(lines, "\n")))
+	return strings.Join(lines, "\n")
 }
 
 // editDiff is the change preview written under a finished edit. Write's is

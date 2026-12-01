@@ -197,6 +197,7 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 		timeout = min(time.Duration(in.Timeout)*time.Millisecond, 10*time.Minute)
 	}
 
+	snap := snapshotTree(ctx, tctx.WorkingDir, in.Command) // worktree.go
 	resp, err := b.executor.Run(ctx, sandbox.Request{
 		Command:    in.Command,
 		WorkingDir: tctx.WorkingDir,
@@ -217,7 +218,11 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 		}
 	}
 	failed := resp.ExitCode != 0 && !noMatchExit(in.Command, resp)
-	return []Result{{Content: model, Full: full, IsError: failed}}, nil
+	r := Result{Content: model, Full: full, IsError: failed}
+	if changed := snap.changes(ctx); len(changed) > 0 {
+		r.Data = map[string]any{"changed": changed}
+	}
+	return []Result{r}, nil
 }
 
 // timeoutNote states the limit a command hit and the two ways past it.

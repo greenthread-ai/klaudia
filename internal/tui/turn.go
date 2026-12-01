@@ -208,6 +208,14 @@ func (m *Model) renderEvent(ev agent.Event) {
 			}
 		}
 		delete(m.pendingRecent, ev.ToolUseID)
+		// A command's writes are Klaudia's too: the Bash tool reports what it
+		// changed (tools/worktree.go). Before, only Edit and Write claimed a
+		// file, and /changes counted a scripted edit as the user's.
+		if !ev.HostBlocked {
+			for _, c := range bashChanges(ev.Data) {
+				m.noteTouched(c.Path) // relative to the working directory, as relToRepo takes it
+			}
+		}
 		// Claim the file now the write has actually happened.
 		if p := m.pendingPaths[ev.ToolUseID]; p != "" {
 			if !ev.IsError {

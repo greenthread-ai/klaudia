@@ -6,6 +6,16 @@ port mirrors (see `internal/version`).
 ## Unreleased
 
 ### Added
+- **A command's file changes are shown and owned.** The Bash tool snapshots
+  the working tree's changes (`git status`, with size, mtime and a small text
+  file's bytes) before a command and compares after, and reports what moved;
+  frontends read it, the model never sees it. Each file shows under the
+  command's block as `✎ src/core/engine.c · +3 -0` with its numbered hunk,
+  diffed against HEAD or, if it was already dirty, against itself a moment
+  before. And the files count as Klaudia's: only Edit and Write used to claim
+  a file, so `/changes`, undo and `/commit` treated a scripted edit as the
+  user's. Inspect-only commands (by the trust classifier) and directories
+  outside a git work tree skip the snapshot.
 - **The terminal title says what the session needs.** The tab read whatever
   process was in the foreground ("memorydb — Python ‹ klaudia"); it now reads
   `memorydb · working`, `memorydb · ready`, or `● memorydb · needs you` when a
@@ -48,6 +58,8 @@ port mirrors (see `internal/version`).
   that, shows a diff and can be undone.
 
 ### Fixed
+- **Diffs put the removed line before the added one.** On a tie the walk
+  took the insertion first, so a changed line read "+ new" over "- old".
 - **A resumed session no longer loses its reasoning.** The system prompt was
   rebuilt by every process and names the git branch and today's date, and
   carries project instructions, memory, knowledge and the MCP servers that

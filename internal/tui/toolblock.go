@@ -1,10 +1,14 @@
 package tui
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"github.com/greenthread-ai/klaudia/internal/tools"
 )
 
 // A tool call is drawn as a block, after Claude Code's transcript:
@@ -192,4 +196,77 @@ func diffRow(num, mark, text string) string {
 func endsBlank(rendered string) bool {
 	i := strings.LastIndex(rendered, "\n")
 	return strings.TrimSpace(ansi.Strip(rendered[i+1:])) == ""
+}
+
+// bashChanges decodes the files a command changed from its result's Data:
+// the tool's own type in process, a JSON-shaped value from a transport.
+func bashChanges(data map[string]any) []tools.FileChange {
+	switch v := data["changed"].(type) {
+	case nil:
+		return nil
+	case []tools.FileChange:
+		return v
+	default:
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		var out []tools.FileChange
+		if json.Unmarshal(b, &out) != nil {
+			return nil
+		}
+		return out
+	}
+}
+
+// maxChangeHunks is how many changed files get a hunk; the rest are named.
+const maxChangeHunks = 5
+
+// changesBlock lists the files a command changed, each with its hunk:
+//
+//	✎ src/core/engine.c · +42 -1
+//	  603 + /* batching */
+func (m *Model) changesBlock(cs []tools.FileChange) string {
+	if len(cs) == 0 {
+		return ""
+	}
+	var lines []string
+	for i, c := range cs {
+		if i == maxChangeHunks {
+			var rest []string
+			for _, r := range cs[i:] {
+				rest = append(rest, r.Path)
+			}
+			lines = append(lines, toolStyle.Render(fmt.Sprintf("✎ %s more · %s", countOf(len(rest), "file"), shortList(rest, 4))))
+			break
+		}
+		head := toolStyle.Render("✎ ") + toolNameStyle.Render(c.Path)
+		switch {
+		case c.Deleted:
+			lines = append(lines, head+toolStyle.Render(" · deleted"))
+		case !c.Known:
+			lines = append(lines, head+toolStyle.Render(" · changed"))
+		case c.Created:
+			lines = append(lines, head+toolStyle.Render(" · new, "+countOf(strings.Count(strings.TrimSuffix(c.After, "\n"), "\n")+1, "line")))
+		default:
+			d := strings.Split(lineDiff(c.Before, c.After), "\n")
+			sum := strings.TrimSpace(ansi.Strip(d[len(d)-1]))
+			lines = append(lines, head+toolStyle.Render(" · "+sum))
+			for _, l := range d[:len(d)-1] {
+				lines = append(lines, "  "+l) // the hunk sits under its file
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// joinBlocks joins the non-empty blocks with newlines.
+func joinBlocks(blocks ...string) string {
+	var keep []string
+	for _, b := range blocks {
+		if b != "" {
+			keep = append(keep, b)
+		}
+	}
+	return strings.Join(keep, "\n")
 }

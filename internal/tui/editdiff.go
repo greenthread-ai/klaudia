@@ -217,12 +217,14 @@ func lineDiff(oldS, newS string) string {
 		case i < len(a) && j < len(b) && a[i] == b[j]:
 			ops = append(ops, op{" ", j + 1, b[j]})
 			i, j = i+1, j+1
-		case j < len(b) && (i == len(a) || lcs[i][j+1] >= lcs[i+1][j]):
-			ops = append(ops, op{"+", j + 1, b[j]})
-			j++
-		default:
+		// On a tie the removal goes first, so a changed line reads "- old"
+		// then "+ new", as every other diff (and an Edit's hunk) shows it.
+		case i < len(a) && (j == len(b) || lcs[i+1][j] >= lcs[i][j+1]):
 			ops = append(ops, op{"-", i + 1, a[i]})
 			i++
+		default:
+			ops = append(ops, op{"+", j + 1, b[j]})
+			j++
 		}
 	}
 	// Keep changes and the line either side of each.
