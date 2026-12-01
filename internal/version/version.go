@@ -80,15 +80,26 @@ func describe(rev, when, mainVersion string, dirty bool) string {
 	return out
 }
 
-// pseudoTimestamp pulls the yyyymmdd out of v0.0.0-20261014093743-a32e343be969
-// and formats it as a date.
+// pseudoTimestamp pulls the date out of a pseudo-version and formats it. Go
+// writes three forms, and the timestamp is the second-to-last hyphen field in
+// each, after the last dot when there is one:
+//
+//	v0.0.0-20261014093743-a32e343be969        no tag before the commit
+//	v0.8.1-0.20261201080512-4ba51f582e75      after tag v0.8.0
+//	v1.2.3-pre.0.20261201080512-4ba51f582e75  after a pre-release tag
+//
+// Only the first was handled: once the project had a tag, every @main build
+// reported its date as "0.20-26-12".
 func pseudoTimestamp(v string) string {
 	parts := strings.Split(v, "-")
 	if len(parts) < 3 {
 		return ""
 	}
 	ts := parts[len(parts)-2]
-	if len(ts) < 8 {
+	if i := strings.LastIndex(ts, "."); i >= 0 {
+		ts = ts[i+1:]
+	}
+	if len(ts) != 14 || strings.Trim(ts, "0123456789") != "" {
 		return ""
 	}
 	return ts[0:4] + "-" + ts[4:6] + "-" + ts[6:8]

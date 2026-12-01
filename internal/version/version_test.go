@@ -50,3 +50,22 @@ func TestFullAlwaysCarriesTheConstant(t *testing.T) {
 		t.Errorf("Full() = %q, must start with the version and name", Full())
 	}
 }
+
+// All three pseudo-version forms carry their date; the tagged ones used to
+// come out as "0.20-26-12".
+func TestPseudoTimestampForms(t *testing.T) {
+	for v, want := range map[string]string{
+		"v0.0.0-20261014093743-a32e343be969":       "2026-10-14",
+		"v0.8.1-0.20261201080512-4ba51f582e75":     "2026-12-01",
+		"v1.2.3-pre.0.20261201080512-4ba51f582e75": "2026-12-01",
+		"v0.8.0":       "",
+		"v0.8.1-rc1-x": "",
+	} {
+		if got := pseudoTimestamp(v); got != want {
+			t.Errorf("pseudoTimestamp(%q) = %q, want %q", v, got, want)
+		}
+	}
+	if got := describe("", "", "v0.8.1-0.20261201080512-4ba51f582e75", false); got != "4ba51f5 (2026-12-01)" {
+		t.Errorf("describe = %q", got)
+	}
+}
