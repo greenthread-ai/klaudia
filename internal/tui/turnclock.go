@@ -80,12 +80,6 @@ func waitsOnUser(s uiState) bool {
 	return false
 }
 
-// liveElapsed formats the running clock the way the stopwatch did, to a tenth
-// of a second, so the spinner line keeps its look.
-func liveElapsed(d time.Duration) string {
-	return d.Truncate(100 * time.Millisecond).String()
-}
-
 // waitNote is the suffix for a turn's end line when it waited on the user long
 // enough to matter. A few seconds on an approval is noise; a minute is the
 // kind of gap that made a turn look stuck.

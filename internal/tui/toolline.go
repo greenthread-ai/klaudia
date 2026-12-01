@@ -33,8 +33,6 @@ type pendingTool struct {
 	shown   bool
 }
 
-func (p *pendingTool) header() string { return p.name + p.summary }
-
 // showsEarly lists the tools whose header is written when they start.
 var showsEarly = map[string]bool{"Agent": true}
 
