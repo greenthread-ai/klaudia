@@ -326,17 +326,28 @@ func init() { applyChromeTheme(defaultChromePalette) }
 func applyChromeTheme(p themePalette) {
 	accent := lipgloss.Color(p.accent)
 	accent2 := lipgloss.Color(p.accent2)
-	muted := lipgloss.Color(p.muted)
+	// The palettes' muted tones are decoration colours (rules, code comments)
+	// and most sit near 2–3:1 on their background: the house #505050 is 2.3:1,
+	// Nord's 1.7:1. Chrome text in them — every tool header and every hint —
+	// was close to unreadable, and Faint on top dimmed it again by whatever the
+	// terminal chose. Text takes the muted tone lifted to WCAG AA (4.5:1), the
+	// prompt border to the 3:1 non-text minimum, and hints drop Faint.
+	muted := lipgloss.Color(readableOn(p.muted, p.fg, p.bg, minTextContrast))
+	border := lipgloss.Color(readableOn(p.muted, p.fg, p.bg, minUIContrast))
 	logoStyle = chrome{baseStyle().Bold(true).Foreground(accent)}
 	askStyle = chrome{baseStyle().Bold(true).Foreground(accent)}
 	suggestStyle = chrome{baseStyle().Foreground(accent2)}
 	userStyle = chrome{baseStyle().Bold(true).Foreground(accent2)}
 	bangEchoStyle = chrome{baseStyle().Bold(true).Foreground(accent)}
 	toolStyle = chrome{baseStyle().Foreground(muted)}
-	hintStyle = chrome{baseStyle().Faint(true).Italic(true).Foreground(muted)}
+	// Faint for "may be ignored" left the banner and status line (model,
+	// context, tokens) at whatever half-brightness the terminal picked; the
+	// readable muted tone keeps them secondary without hiding them.
+	bannerStyle = chrome{baseStyle().Foreground(muted)}
+	hintStyle = chrome{baseStyle().Italic(true).Foreground(muted)}
 	promptBoxStyle = lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
-		BorderForeground(muted).
+		BorderForeground(border).
 		Padding(0, 1)
 }
 
@@ -463,6 +474,8 @@ type Model struct {
 	// not survive (resumeState.modelNote). The card says it to the user; the
 	// model's history still says the jobs are running.
 	resumeNote string
+	// lastTitle is the window title last sent to the terminal (title.go).
+	lastTitle string
 	// cancelling is set when the user pressed Esc but the agent goroutine
 	// hasn't returned yet (e.g. blocked in SDK retry backoff or a tool that's
 	// slow to honour ctx). The bottom view swaps "working…" for "cancelling…"

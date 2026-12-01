@@ -401,6 +401,13 @@ func (p rendered) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (p rendered) View() tea.View {
 	p.r.setFrame(p.m.frame())
+	// The title goes out as an escape of its own, and only when it changes:
+	// Bubble Tea's View.WindowTitle never reaches the terminal, since its
+	// renderer is not the one drawing.
+	if t := p.m.windowTitle(); t != p.m.lastTitle {
+		p.m.lastTitle = t
+		p.r.emit(ansi.SetWindowTitle(t))
+	}
 	return tea.View{}
 }
 

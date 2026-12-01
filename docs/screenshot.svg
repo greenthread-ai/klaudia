@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="755" height="624" viewBox="0 0 755 624" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="15">
 <rect width="100%" height="100%" rx="10" fill="#121212"/>
-<text x="22" y="37" textLength="360.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#91c7d9" font-weight="700">✦ Klaudia</tspan><tspan fill="#cccccc" opacity="0.62"> your overqualified rubber duck</tspan></text>
-<text x="22" y="57" textLength="279.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#cccccc" opacity="0.62">  model: claude-opus-5</tspan><tspan fill="#cccccc" opacity="0.62">   ⎇ main</tspan></text>
-<text x="22" y="77" textLength="621.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#505050" font-style="italic" opacity="0.62">  Enter sends · / commands · @ files · Esc stops · Ctrl+C twice quits</tspan></text>
+<text x="22" y="37" textLength="360.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#91c7d9" font-weight="700">✦ Klaudia</tspan><tspan fill="#828282"> your overqualified rubber duck</tspan></text>
+<text x="22" y="57" textLength="279.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#828282">  model: claude-opus-5</tspan><tspan fill="#828282">   ⎇ main</tspan></text>
+<text x="22" y="77" textLength="621.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#828282" font-style="italic">  Enter sends · / commands · @ files · Esc stops · Ctrl+C twice quits</tspan></text>
 <text x="22" y="117" textLength="63.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#af875f" font-weight="700">› /help</tspan></text>
 <text x="22" y="137" textLength="585.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#cccccc">Commands — /help &lt;command&gt; for one in full; type / to search them</tspan></text>
 <text x="22" y="157" textLength="693.00" lengthAdjust="spacing" xml:space="preserve"><tspan fill="#cccccc">  Session  /model /effort /mode /theme /status /stats /config /compact /clear</tspan></text>

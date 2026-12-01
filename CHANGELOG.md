@@ -5,6 +5,27 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **The terminal title says what the session needs.** The tab read whatever
+  process was in the foreground ("memorydb — Python ‹ klaudia"); it now reads
+  `memorydb · working`, `memorydb · ready`, or `● memorydb · needs you` when a
+  permission, question, plan or choice is waiting, the state first so a short
+  tab keeps it. Sent through the inline renderer, since Bubble Tea's
+  WindowTitle never reaches the terminal, and handed back on quit.
+
+### Changed
+- **Chrome text meets WCAG AA contrast in every theme.** Tool headers, hints,
+  the banner and the status line were drawn in each palette's muted tone (the
+  house #505050 is 2.3:1 on its background, Nord's 1.7:1), and hints and the
+  banner were Faint on top. They now use the muted tone lifted toward the
+  foreground until it reaches 4.5:1 (the prompt border 3:1), and drop Faint;
+  rules and code comments keep the palette's own muted. A test holds every
+  theme to it.
+- **The model is told to change files with Edit, not scripts through Bash.**
+  A session rewriting C sources with `python3` heredocs hit a quoting failure
+  and inserted a block twice where the anchor matched twice; Edit refuses
+  that, shows a diff and can be undone.
+
 ### Fixed
 - **A resumed session no longer loses its reasoning.** The system prompt was
   rebuilt by every process and names the git branch and today's date, and
