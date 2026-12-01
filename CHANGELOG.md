@@ -5,6 +5,15 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Changed
+- **Headless runs no longer print MCP servers' stderr unless `--verbose`.**
+  A plain `klaudia -p` printed every stdio server's logging ahead of the
+  answer — a Python server on an older SDK listed each pydantic mismatch while
+  declining the `server/discover` probe, though the client then connected
+  through `initialize` and the TUI showed none of it. Embedding runs still
+  forward it, `--verbose` restores it for `-p` and `--loop`, and
+  `KLAUDIA_MCP_STDERR` logs and a failed connect's stderr tail are unchanged.
+
 ## v0.8.0 — 2026-11-09
 
 ### Added
