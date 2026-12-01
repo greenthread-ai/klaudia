@@ -65,6 +65,17 @@ func (b *Bash) Description(context.Context) (string, error) {
 		"For anything that does not finish on its own (dev servers, watchers, tails), set " +
 		"run_in_background: it becomes a managed job with a name and a log (read new output with " +
 		"BashOutput, stop it with KillShell) instead of blocking until the timeout. " +
+		// Observed: a benchmark run in the foreground sat for the full ten
+		// minutes, was killed, and its results were lost — the limit was only
+		// stated after it had been hit (timeoutNote). Say it before the call.
+		"The limit is hard: at 10 minutes (600000 ms) a foreground command is killed and whatever " +
+		"it had not printed is lost. Before running something that could take minutes (a full test " +
+		"suite, a benchmark, a large build, a data download), estimate; if it could come near the " +
+		"limit, run it with run_in_background — you are told when it exits, and watch reports " +
+		"matching lines as they appear — rather than in the foreground. Prefer commands and scripts " +
+		"that print progress as they go (a line per step or case, a counter) over ones that are " +
+		"silent until the end, and write your own scripts that way: progress shows the job is alive " +
+		"and leaves partial results if it is stopped. " +
 		"Prefer the Read/Glob/Grep tools over cat/find/grep where possible. " +
 		// Observed in a real session: the model appended `; echo \"EXIT_STATUS: $?\"`
 		// to capture a status that was already being reported, and in doing so

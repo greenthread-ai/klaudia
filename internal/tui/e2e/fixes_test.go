@@ -75,7 +75,7 @@ func TestPathsAreShownRelative(t *testing.T) {
 	if strings.Contains(snap.All(), env.Project+"/") {
 		t.Errorf("an absolute project path reached the screen\n%s", snap.All())
 	}
-	for _, want := range []string{"✓ Read main.go", "✓ Edit main.go"} {
+	for _, want := range []string{"● Read(main.go)", "● Edit(main.go)"} {
 		if !strings.Contains(snap.All(), want) {
 			t.Errorf("%q not shown relative\n%s", want, snap.All())
 		}
@@ -483,7 +483,7 @@ func TestQueuedMessageShowsWhereTheModelReadIt(t *testing.T) {
 	tm.Press("\r")
 	snap := tm.WaitFor(t, "the turn to finish", 30*time.Second, func(s Snapshot) bool { return s.HasLine(doneLine) })
 	all := snap.All()
-	tool, note := strings.Index(all, "✓ Bash sleep 3"), strings.Index(all, "› also cover the edge case")
+	tool, note := strings.Index(all, "● Bash(sleep 3)"), strings.Index(all, "› also cover the edge case")
 	if note < 0 || note < tool {
 		t.Errorf("the queued message is not in the transcript after the tool it followed\n%s", all)
 	}

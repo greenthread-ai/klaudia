@@ -14,6 +14,27 @@ port mirrors (see `internal/version`).
   WindowTitle never reaches the terminal, and handed back on quit.
 
 ### Changed
+- **Tool calls read as blocks.** After Claude Code's transcript: a status
+  mark (green ● done, red ✗ failed, ⊘ blocked or stopped), the tool's name in
+  bold with what it was called on, `● Bash(make test) · 12s`, and its output
+  or diff hung under `⎿`. Blocks, narration and prompts are set apart by one
+  blank line. Edit diffs mark added and removed lines in green and red on a
+  tint mixed from the theme's background. Echoed compiler invocations in
+  output collapse their flags, `cc … -c tests/c/test_core.c -o …`, instead of
+  wrapping twenty flags across two rows (display only; /last has the output
+  as printed).
+- **The status line has one clock per thing.** `running Bash make test… ·
+  1m15s · turn 7m00s`, whole seconds; "quiet for" shows only when no tool is
+  running, where it used to repeat the tool's own time.
+- **The input box follows the theme.** The line being typed sat on a black
+  band (the textarea's ANSI 0 default), a dark bar on any terminal whose
+  background is not black, and the placeholder was ANSI 240.
+- **Bash states its 10-minute limit before the call.** The description now
+  says a foreground command is killed at ten minutes, to estimate and use
+  run_in_background for anything that could come near it, and to prefer
+  commands and scripts that print progress. A benchmark had sat the full ten
+  minutes in the foreground and lost its results; the limit was only said
+  once it had been hit.
 - **Chrome text meets WCAG AA contrast in every theme.** Tool headers, hints,
   the banner and the status line were drawn in each palette's muted tone (the
   house #505050 is 2.3:1 on its background, Nord's 1.7:1), and hints and the

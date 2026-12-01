@@ -228,6 +228,7 @@ func (m *Model) commit(b transcriptBlock) {
 	m.flushReads() // a held run of Reads goes before whatever follows it
 	b.rendered = trimRenderedPadding(b.rendered)
 	m.transcript.add(b)
+	m.sinceGap = !endsBlank(b.rendered)
 	if !m.ready {
 		m.unsized = append(m.unsized, b)
 		return

@@ -102,8 +102,12 @@ const (
 	shotPadding   = 22.0
 )
 
-func renderScreenshotSVG() string {
-	frame := screenshotFrame()
+func renderScreenshotSVG() string { return frameSVG(screenshotFrame(), defaultChromePalette) }
+
+// frameSVG draws a rendered frame (SGR-coloured lines) as an SVG on the
+// palette's background.
+func frameSVG(frame string, pal themePalette) string {
+	defaultChromePalette := pal
 	lines := strings.Split(strings.TrimRight(frame, "\n"), "\n")
 
 	// Spans are computed once, up front, because the canvas has to be sized
@@ -136,6 +140,16 @@ func renderScreenshotSVG() string {
 
 	y := shotPadding + shotFontSize
 	for _, r := range out {
+		// Backgrounds first, as cell-aligned rectangles under the text.
+		col := 0
+		for _, s := range r.spans {
+			n := len([]rune(s.text))
+			if s.bg != "" {
+				fmt.Fprintf(&b, `<rect x="%.2f" y="%.2f" width="%.2f" height="%.0f" fill="%s"/>`+"\n",
+					shotPadding+float64(col)*shotCharWidth, y-shotFontSize+1, float64(n)*shotCharWidth, shotLineHeight, s.bg)
+			}
+			col += n
+		}
 		if r.cols > 0 {
 			// lengthAdjust="spacing" stretches the gaps between glyphs, not the
 			// glyphs themselves, so the grid lines up without the letterforms
@@ -176,6 +190,7 @@ func trimTrailingSpaces(spans []span) []span {
 type span struct {
 	text   string
 	fg     string
+	bg     string
 	bold   bool
 	faint  bool
 	italic bool
@@ -244,20 +259,64 @@ func parseSGR(line, defaultFG string) []span {
 				cur.italic = false
 			case "39":
 				cur.fg = defaultFG
-			case "38":
-				// 38;2;R;G;B — true colour. Anything else (256-colour 38;5;n)
-				// is not emitted under this profile, so it is skipped rather
-				// than approximated.
-				if i+4 < len(fields) && fields[i+1] == "2" {
+			case "49":
+				cur.bg = ""
+			case "38", "48":
+				// 38;2;R;G;B true colour, or 38;5;N from the 256-colour table;
+				// 48 the same for the background.
+				isBG := fields[i] == "48"
+				var c string
+				switch {
+				case i+4 < len(fields) && fields[i+1] == "2":
 					r, _ := strconv.Atoi(fields[i+2])
 					g, _ := strconv.Atoi(fields[i+3])
 					bl, _ := strconv.Atoi(fields[i+4])
-					cur.fg = fmt.Sprintf("#%02x%02x%02x", r, g, bl)
+					c = fmt.Sprintf("#%02x%02x%02x", r, g, bl)
 					i += 4
+				case i+2 < len(fields) && fields[i+1] == "5":
+					n, _ := strconv.Atoi(fields[i+2])
+					c = xterm256(n)
+					i += 2
+				}
+				if c != "" && isBG {
+					cur.bg = c
+				} else if c != "" {
+					cur.fg = c
+				}
+			default:
+				// 30–37 / 90–97 foreground, 40–47 / 100–107 background.
+				if n, err := strconv.Atoi(fields[i]); err == nil {
+					switch {
+					case n >= 30 && n <= 37:
+						cur.fg = xterm256(n - 30)
+					case n >= 90 && n <= 97:
+						cur.fg = xterm256(n - 90 + 8)
+					case n >= 40 && n <= 47:
+						cur.bg = xterm256(n - 40)
+					case n >= 100 && n <= 107:
+						cur.bg = xterm256(n - 100 + 8)
+					}
 				}
 			}
 		}
 	}
 	emit(line[last:])
 	return out
+}
+
+// xterm256 is the xterm default for a 256-colour index.
+func xterm256(n int) string {
+	base := []string{"#000000", "#cd0000", "#00cd00", "#cdcd00", "#0000ee", "#cd00cd", "#00cdcd", "#e5e5e5",
+		"#7f7f7f", "#ff0000", "#00ff00", "#ffff00", "#5c5cff", "#ff00ff", "#00ffff", "#ffffff"}
+	switch {
+	case n < 16:
+		return base[n]
+	case n < 232:
+		n -= 16
+		lv := []int{0, 95, 135, 175, 215, 255}
+		return fmt.Sprintf("#%02x%02x%02x", lv[n/36], lv[(n/6)%6], lv[n%6])
+	default:
+		v := 8 + (n-232)*10
+		return fmt.Sprintf("#%02x%02x%02x", v, v, v)
+	}
 }

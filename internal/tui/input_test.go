@@ -496,7 +496,7 @@ func TestToolDurationShownOnlyWhenSlow(t *testing.T) {
 	m.renderEvent(agent.Event{Type: "tool_result", ToolUseID: "fast", ToolName: "Bash", Content: "a"})
 	m.renderEvent(agent.Event{Type: "tool_result", ToolUseID: "slow", ToolName: "Bash", Content: "b"})
 	out := stripANSI(m.transcript.String())
-	if !strings.Contains(out, "✓ Bash make · 2") {
+	if !strings.Contains(out, "● Bash(make) · 2") {
 		t.Errorf("the slow call has no duration:\n%s", out)
 	}
 	if strings.Contains(out, "ls ·") {

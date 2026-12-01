@@ -173,6 +173,7 @@ func (m *Model) setTheme(id string) {
 		m.sess.Theme = id
 	}
 	applyChromeTheme(chromePaletteFor(id)) // recolour banner/pickers/prompts too
+	m.input.SetStyles(promptInputStyles)
 	m.glam = nil
 	m.glamTables = nil
 	if m.ready {

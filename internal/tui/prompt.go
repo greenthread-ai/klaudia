@@ -1,9 +1,32 @@
 package tui
 
 import (
+	"image/color"
+
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/lipgloss/v2"
 )
+
+// promptInputStyles is the textarea's styling for the current theme, set by
+// applyChromeTheme. The textarea's defaults are ANSI greys picked for no
+// particular background: the line being typed sat on a black (ANSI 0) band,
+// which on any terminal whose background is not black drew a dark bar across
+// the box, and the placeholder was ANSI 240, 2.9:1 on black and less on grey.
+var promptInputStyles textarea.Styles
+
+// inputStylesFor themes the textarea: no band behind the line being typed,
+// the placeholder in the readable muted tone, and the "›" marker in the
+// colour submitted prompts are echoed in, so typing and typed match.
+func inputStylesFor(p themePalette, muted, marker color.Color) textarea.Styles {
+	s := textarea.DefaultStyles(!p.light)
+	for _, st := range []*textarea.StyleState{&s.Focused, &s.Blurred} {
+		st.CursorLine = lipgloss.NewStyle()
+		st.EndOfBuffer = lipgloss.NewStyle()
+		st.Placeholder = lipgloss.NewStyle().Foreground(muted)
+		st.Prompt = lipgloss.NewStyle().Bold(true).Foreground(marker)
+	}
+	return s
+}
 
 // The input is drawn inside a border.
 //

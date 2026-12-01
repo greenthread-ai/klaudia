@@ -349,6 +349,8 @@ func applyChromeTheme(p themePalette) {
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(border).
 		Padding(0, 1)
+	promptInputStyles = inputStylesFor(p, muted, accent2)
+	applyToolTheme(p)
 }
 
 // Model is the Bubble Tea model for the interactive REPL.
@@ -476,6 +478,9 @@ type Model struct {
 	resumeNote string
 	// lastTitle is the window title last sent to the terminal (title.go).
 	lastTitle string
+	// sinceGap is set when anything reaches scrollback, and cleared by gap
+	// (toolblock.go), which separates blocks with one blank line.
+	sinceGap bool
 	// cancelling is set when the user pressed Esc but the agent goroutine
 	// hasn't returned yet (e.g. blocked in SDK retry backoff or a tool that's
 	// slow to honour ctx). The bottom view swaps "working…" for "cancelling…"
@@ -728,6 +733,7 @@ func New(ctx context.Context, run RunFunc, history []anthropic.BetaMessageParam,
 	}
 	// Colour the chrome for the session's theme before drawing the banner.
 	applyChromeTheme(chromePaletteFor(m.currentThemeID()))
+	m.input.SetStyles(promptInputStyles)
 	model, branch := "", ""
 	if sess != nil {
 		model, branch = sess.displayModel(), sess.GitBranch

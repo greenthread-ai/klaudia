@@ -234,6 +234,8 @@ func (m *Model) emitChunk(text string) {
 	rendered := trimBlankLines(m.markdown(text))
 	if m.chunked {
 		rendered = "\n" + rendered
+	} else {
+		m.gap() // a new message starts a block
 	}
 	m.chunked = true
 	m.commit(transcriptBlock{text: text, markdown: true, rendered: rendered})

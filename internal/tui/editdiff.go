@@ -112,16 +112,7 @@ func (m *Model) editHunk(path, oldS, newS string, line int) string {
 			}
 			n += " "
 		}
-		var st chrome
-		switch r.mark {
-		case "-":
-			st = diffDelStyle
-		case "+":
-			st = diffAddStyle
-		default:
-			st = hintStyle
-		}
-		out = append(out, "  "+st.Render(n+r.mark+" "+clipLine(expandTabs(r.text, 4), maxDiffLine)))
+		out = append(out, "  "+diffRow(n, r.mark, clipLine(expandTabs(r.text, 4), maxDiffLine)))
 	}
 	return strings.Join(out, "\n")
 }
@@ -270,14 +261,7 @@ func lineDiff(oldS, newS string) string {
 			out = append(out, "  "+hintStyle.Render(strings.Repeat(" ", width)+" ⋮"))
 		}
 		last = k
-		st := hintStyle
-		switch o.mark {
-		case "-":
-			st = diffDelStyle
-		case "+":
-			st = diffAddStyle
-		}
-		out = append(out, "  "+st.Render(fmt.Sprintf("%*d %s %s", width, o.n, o.mark, clipLine(expandTabs(o.text, 4), maxDiffLine))))
+		out = append(out, "  "+diffRow(fmt.Sprintf("%*d ", width, o.n), o.mark, clipLine(expandTabs(o.text, 4), maxDiffLine)))
 	}
 	out = append(out, "  "+hintStyle.Render(fmt.Sprintf("+%d -%d", added, removed)))
 	return strings.Join(out, "\n")

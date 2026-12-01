@@ -73,7 +73,8 @@ func (m *Model) showTool(p *pendingTool) {
 		return
 	}
 	p.shown = true
-	m.appendLine(toolStyle.Render("⚙ " + p.header()))
+	m.gap()
+	m.appendLine(toolHeader(markPending, p.name, p.summary))
 	diff := toolDiff(p.name, p.input)
 	switch p.name {
 	case "Edit":
@@ -82,8 +83,8 @@ func (m *Model) showTool(p *pendingTool) {
 		f := toolFields(p.input)
 		diff = m.writePreview(f["file_path"], f["content"])
 	}
-	if diff != "" {
-		m.appendLine(diff)
+	if d := nest(diff); d != "" {
+		m.appendLine(d)
 	}
 }
 
@@ -169,9 +170,10 @@ func (m *Model) takeToolTime() time.Duration {
 func (m *Model) abandonPendingTools() {
 	for _, p := range m.pendingTools {
 		if p.shown {
-			m.appendLine(hintStyle.Render("  ⊘ " + p.name + " · stopped"))
+			m.appendLine(nest(hintStyle.Render("stopped")))
 		} else {
-			m.appendLine(hintStyle.Render("⊘ " + p.header() + " · stopped"))
+			m.gap()
+			m.appendLine(toolHeader(markBlocked, p.name, p.summary, "stopped"))
 		}
 	}
 	m.pendingTools = nil
@@ -192,18 +194,16 @@ func (m *Model) flushReads() {
 	}
 	m.readRun = nil
 	if len(run) == 1 {
-		line := "✓ Read " + run[0].name
-		if run[0].detail != "" {
-			line += " · " + run[0].detail
-		}
-		m.appendLine(toolStyle.Render(line))
+		m.gap()
+		m.appendLine(toolHeader(markOK, "Read", run[0].name, run[0].detail))
 		return
 	}
 	names := make([]string, len(run))
 	for i, r := range run {
 		names[i] = r.name
 	}
-	m.appendLine(toolStyle.Render(fmt.Sprintf("✓ Read %s · %s", countOf(len(run), "file"), shortList(names, 6))))
+	m.gap()
+	m.appendLine(toolHeaderWords(markOK, "Read", countOf(len(run), "file"), shortList(names, 6)))
 }
 
 // heldReadsLine is the line the held run would be written as, for the live
@@ -213,13 +213,13 @@ func (m *Model) heldReadsLine() string {
 	case n == 0:
 		return ""
 	case n == 1:
-		return toolStyle.Render("✓ Read " + m.readRun[0].name)
+		return toolHeader(markOK, "Read", m.readRun[0].name)
 	default:
 		names := make([]string, n)
 		for i, r := range m.readRun {
 			names[i] = r.name
 		}
-		return toolStyle.Render(fmt.Sprintf("✓ Read %s · %s", countOf(n, "file"), shortList(names, 6)))
+		return toolHeaderWords(markOK, "Read", countOf(n, "file"), shortList(names, 6))
 	}
 }
 
@@ -233,18 +233,36 @@ func (m *Model) renderToolResult(ev agent.Event, p *pendingTool, seq int) {
 
 	// A header already written stands; the result goes under it, indented,
 	// without repeating the summary. Otherwise this line is the header.
-	head := p.header()
-	indent := ""
-	if p.shown {
-		head, indent = p.name, "  "
-	}
+	// head writes the block's first line. For a call shown early the header
+	// is already up, and the outcome hangs under it instead.
+	dur := ""
 	if !p.start.IsZero() {
 		// Under a second is noise on every line; above it, it is the reason a
 		// turn was slow.
 		if d := time.Since(p.start); d >= time.Second {
-			head += " · " + fmtDuration(d)
+			dur = fmtDuration(d)
 		}
 	}
+	head := func(mk toolMark, extras ...string) {
+		if p.shown {
+			word := map[toolMark]string{markOK: "done", markErr: "failed", markBlocked: "not allowed"}[mk]
+			var keep []string
+			for _, x := range append(append([]string{word}, extras...), dur) {
+				if x != "" {
+					keep = append(keep, x)
+				}
+			}
+			st := toolStyle
+			if mk == markErr {
+				st = errStyle
+			}
+			m.appendLine(nest(st.Render(strings.Join(keep, " · "))))
+			return
+		}
+		m.gap()
+		m.appendLine(toolHeader(mk, p.name, p.summary, append(extras, dur)...))
+	}
+	indent := ""
 
 	switch {
 	case ev.HostBlocked:
@@ -253,14 +271,14 @@ func (m *Model) renderToolResult(ev agent.Event, p *pendingTool, seq int) {
 		// an incidental 2>/dev/null, a scratch file in /tmp. Drawing that in
 		// red with a paragraph of policy made Klaudia look broken while it was
 		// working exactly as designed.
-		m.appendLine(hintStyle.Render(indent + "⊘ " + head + ": " + hostBlockedLine(s)))
+		head(markBlocked, hostBlockedLine(s))
 		return
 	case ev.IsError:
-		m.appendLine(errStyle.Render(indent + "✗ " + head))
+		head(markErr)
 		m.appendPreview(s, indent, errStyle, seq)
 		return
 	case ev.ToolName == "TodoWrite":
-		m.appendLine(toolStyle.Render(indent + "✓ " + head + ": " + todoResultLine(s)))
+		head(markOK, todoResultLine(s))
 		return
 	case ev.ToolName == "Bash" && dataString(ev.Data, "job") != "":
 		// A background start: the result text is how-to for the model
@@ -270,30 +288,27 @@ func (m *Model) renderToolResult(ev agent.Event, p *pendingTool, seq int) {
 		if ev.Data["duplicate"] == true {
 			verb = "already running as "
 		}
-		m.appendLine(toolStyle.Render(indent + "✓ " + head + " · " + verb + dataString(ev.Data, "job")))
+		head(markOK, verb+dataString(ev.Data, "job"))
 		return
 	case ev.ToolName == "ExitPlanMode":
-		m.appendLine(toolStyle.Render(indent + "✓ " + head + ": " + exitPlanResultLine(s)))
+		head(markOK, exitPlanResultLine(s))
 		return
 	case compactTools[ev.ToolName]:
 		d := compactDetail(ev.ToolName, s, p.input)
-		if ev.ToolName == "Read" && !p.shown && head == p.header() {
+		if ev.ToolName == "Read" && !p.shown && dur == "" {
 			// Held, so a run of reads becomes one line (flushReads).
 			m.readRun = append(m.readRun, readEntry{name: strings.TrimSpace(p.summary), detail: d})
 			return
 		}
-		if d != "" {
-			head += " · " + d
-		}
-		m.appendLine(toolStyle.Render(indent + "✓ " + head))
+		head(markOK, d)
 		if !p.shown {
 			if diff := m.editDiff(ev.ToolName, p.input, dataInt(ev.Data, "line")); diff != "" {
-				m.appendLine(diff)
+				m.appendLine(nest(diff))
 			}
 		}
 		return
 	}
-	m.appendLine(toolStyle.Render(indent + "✓ " + head))
+	head(markOK)
 	// Syntax-highlight fenced code in results, else truncated plain text. Skip
 	// the Markdown path for cat -n line-numbered output: glamour treats it as
 	// prose and reflows every line into one run-on block.
@@ -310,13 +325,15 @@ func (m *Model) appendPreview(s, indent string, style interface{ Render(...strin
 	if s == "completed" {
 		return
 	}
-	pad := indent + "    "
-	clipped, dropped := clipPreview(s, maxPreviewLines, maxPreviewRunes)
-	if dropped > 0 {
-		clipped += fmt.Sprintf("\n…  %s", hintStyle.Render(
-			fmt.Sprintf("(%d more lines · /last %d for full output)", dropped, seq)))
+	clipped, dropped := clipPreview(condenseCommands(s), maxPreviewLines, maxPreviewRunes)
+	lines := strings.Split(clipped, "\n")
+	for i, l := range lines {
+		lines[i] = indent + style.Render(l)
 	}
-	m.appendLine(style.Render(pad + strings.ReplaceAll(clipped, "\n", "\n"+pad)))
+	if dropped > 0 {
+		lines = append(lines, indent+hintStyle.Render(fmt.Sprintf("… %d more lines · /last %d for all of it", dropped, seq)))
+	}
+	m.appendLine(nest(strings.Join(lines, "\n")))
 }
 
 // editDiff is the change preview written under a finished edit. Write's is

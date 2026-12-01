@@ -56,7 +56,7 @@ func TestToolHeaderShortensBeforeTruncating(t *testing.T) {
 	m.sess.CWD = dir
 	m.renderEvent(agent.Event{Type: "tool_use", ToolUseID: "e", ToolName: "Edit", Input: map[string]any{"file_path": dir + "/.klaudia/GOAL.md"}})
 	m.renderEvent(agent.Event{Type: "tool_result", ToolUseID: "e", ToolName: "Edit", Content: "ok"})
-	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "✓ Edit .klaudia/GOAL.md") {
+	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "● Edit(.klaudia/GOAL.md)") {
 		t.Errorf("header = %q, want the relative path", out)
 	}
 }

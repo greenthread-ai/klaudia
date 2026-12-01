@@ -80,3 +80,17 @@ func contrast(a, b [3]float64) float64 {
 	}
 	return (la + 0.05) / (lb + 0.05)
 }
+
+// mix blends a toward b by t (0..1); either unparsable returns a.
+func mix(a, b string, t float64) string {
+	ar, ok1 := parseHex(a)
+	br, ok2 := parseHex(b)
+	if !ok1 || !ok2 {
+		return a
+	}
+	var out [3]float64
+	for i := range out {
+		out[i] = ar[i] + (br[i]-ar[i])*t
+	}
+	return toHex(out)
+}

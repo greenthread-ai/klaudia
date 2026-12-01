@@ -169,7 +169,7 @@ func (m *Model) phaseLabel() string {
 	case m.phase == "":
 		return "working"
 	case m.activeToolName != "":
-		return "running " + m.activeToolName + " " + fmtDuration(time.Since(m.activeToolStart))
+		return "running " + m.activeToolName + " · " + coarseDuration(m.clockNow().Sub(m.activeToolStart))
 	default:
 		return m.phase
 	}
@@ -278,22 +278,28 @@ func (m *Model) bottomView() string {
 	}
 	switch m.state {
 	case stateRunning:
-		label := " " + m.phaseLabel() + "… "
-		hint := "  (esc to interrupt)"
+		// One clock per thing: the running tool's own time sits in the label,
+		// the turn's follows it, named. The line used to read "running Bash
+		// make test… 1m15s… 6m55.5s  (esc to interrupt)  · quiet for 1m15s":
+		// three times, two of them the same number, none labelled.
+		label := " " + m.phaseLabel()
+		hint := "  esc to interrupt"
 		if m.cancelling {
-			hint = "  (Ctrl+C to force quit)"
+			hint = "  Ctrl+C to force quit"
 		}
-		work := m.spin.View() + label + bannerStyle.Render(liveElapsed(m.clock.working(m.clockNow()))) + hintStyle.Render(hint)
+		work := m.spin.View() + label + bannerStyle.Render(" · turn "+coarseDuration(m.clock.working(m.clockNow())))
 		// Surface "stuck" by tracking time since the last event the renderer
 		// saw. Suppressed during cancellation — "cancelling… quiet for 12s"
-		// is a worse signal than "cancelling…". 30s threshold picked so a
-		// fast turn never sees the suffix; a long API call or tool-bound
-		// stall does. Re-evaluated every spinner tick (spinner.Dot, 100ms).
-		if !m.cancelling && !m.lastEventAt.IsZero() {
+		// is a worse signal than "cancelling…" — and while a tool runs, where
+		// it only repeated the tool's own time. 30s threshold picked so a fast
+		// turn never sees the suffix; a long API call does. Re-evaluated every
+		// spinner tick (spinner.Dot, 100ms).
+		if !m.cancelling && m.activeToolName == "" && !m.lastEventAt.IsZero() {
 			if q := m.clockNow().Sub(m.lastEventAt); q > 30*time.Second {
-				work += hintStyle.Render(fmt.Sprintf("  · quiet for %s", fmtDuration(q)))
+				work += bannerStyle.Render(fmt.Sprintf(" · quiet for %s", coarseDuration(q)))
 			}
 		}
+		work += hintStyle.Render(hint)
 		bottom = withPanel(caption(work) + "\n" + m.promptBox() + m.inputAffordanceView())
 		// Above the panel, so clampBottom — which trims from the top — gives
 		// up the streaming preview before any of the plan.

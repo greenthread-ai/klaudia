@@ -316,6 +316,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 			if strings.HasPrefix(in.Display, "/") && !isPrompt {
 				m.input.Reset()
 				m.pushHistory(in.Display)
+				m.gap()
 				m.appendLine(userStyle.Render("› ") + in.Display)
 				m.syncInputHeight()
 				return m.handleSlash(in.Prompt)
@@ -498,6 +499,7 @@ func (m *Model) onKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		}
 		m.input.Reset()
 		m.pushHistory(in.Display)
+		m.gap()
 		m.appendLine(userStyle.Render("› ") + in.Display)
 		m.noteNav(navUser, in.Display, in.Prompt, 0)
 

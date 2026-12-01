@@ -95,3 +95,18 @@ func waitNote(waited time.Duration) string {
 	}
 	return fmt.Sprintf(" (+%s waiting for you)", fmtDuration(waited))
 }
+
+// coarseDuration is a live duration at the resolution a person reads while
+// waiting: whole seconds, then minutes and seconds ("7s", "1m15s", "1h02m").
+// The live status line used to tick tenths ("6m55.5s") and print "0ms" for a
+// call that had just begun.
+func coarseDuration(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	case d < time.Hour:
+		return fmt.Sprintf("%dm%02ds", int(d.Minutes()), int(d.Seconds())%60)
+	default:
+		return fmt.Sprintf("%dh%02dm", int(d.Hours()), int(d.Minutes())%60)
+	}
+}

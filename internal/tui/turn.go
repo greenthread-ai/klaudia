@@ -259,6 +259,7 @@ func (m *Model) renderEvent(ev agent.Event) {
 			shown = ev.Content
 		}
 		if shown != "" {
+			m.gap()
 			m.appendLine(userStyle.Render("› ") + shown)
 		}
 	case "notice":

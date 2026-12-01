@@ -19,9 +19,9 @@ var (
 )
 
 // toolLine matches a line that reports a call to the named tool, whether as
-// the call header (⚙) or its result (✓/✗).
+// the call's header: ● under way or done, ✗ failed, ⊘ blocked or stopped.
 func toolLine(name string) *regexp.Regexp {
-	return regexp.MustCompile(`^\s*[⚙✓✗]\s+` + regexp.QuoteMeta(name) + `\b`)
+	return regexp.MustCompile(`^\s*[●✗⊘]\s+` + regexp.QuoteMeta(name) + `\b`)
 }
 
 func TestStartup(t *testing.T) {

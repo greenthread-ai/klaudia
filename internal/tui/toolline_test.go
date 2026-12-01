@@ -24,7 +24,7 @@ func TestReadIsOneLine(t *testing.T) {
 	call(m, "1", "Read", map[string]any{"file_path": "/proj/main.go"}, "1\tpackage main\n2\t\n3\tfunc main() {}", false)
 	m.flushReads()
 	out := strings.TrimSpace(stripANSI(m.transcript.String()))
-	if out != "✓ Read main.go · 3 lines" {
+	if out != "● Read(main.go) · 3 lines" {
 		t.Errorf("got %q", out)
 	}
 }
@@ -33,10 +33,10 @@ func TestEditShowsItsHunkUnderOneLine(t *testing.T) {
 	m := newTestModel()
 	call(m, "1", "Edit", map[string]any{"file_path": "a.go", "old_string": "old()", "new_string": "fresh()"}, "ok", false)
 	out := stripANSI(m.transcript.String())
-	if !strings.HasPrefix(out, "✓ Edit a.go") || !strings.Contains(out, "old()") || !strings.Contains(out, "fresh()") {
+	if !strings.HasPrefix(out, "● Edit(a.go)") || !strings.Contains(out, "old()") || !strings.Contains(out, "fresh()") {
 		t.Errorf("got:\n%s", out)
 	}
-	if strings.Contains(out, "⚙") {
+	if strings.Count(out, "Edit(a.go)") != 1 {
 		t.Errorf("a separate start line was written:\n%s", out)
 	}
 }
@@ -45,7 +45,7 @@ func TestFailedCallShowsItsError(t *testing.T) {
 	m := newTestModel()
 	call(m, "1", "Read", map[string]any{"file_path": "ghost.go"}, "File does not exist: ghost.go", true)
 	out := stripANSI(m.transcript.String())
-	if !strings.Contains(out, "✗ Read ghost.go") || !strings.Contains(out, "File does not exist") {
+	if !strings.Contains(out, "✗ Read(ghost.go)\n  ⎿  File does not exist") || !strings.Contains(out, "File does not exist") {
 		t.Errorf("got:\n%s", out)
 	}
 }
@@ -58,14 +58,14 @@ func TestApprovalShowsTheCallFirst(t *testing.T) {
 	m.renderEvent(agent.Event{Type: "tool_use", ToolUseID: "1", ToolName: "Edit", Input: in})
 	raw, _ := json.Marshal(in)
 	m.update(permissionMsg{req: agent.ApprovalRequest{ToolName: "Edit", Input: raw}, reply: make(chan permission.Decision, 1)})
-	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "⚙ Edit a.go") {
+	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "● Edit(a.go)\n  ⎿") {
 		t.Fatalf("the card came without its call:\n%s", out)
 	} else if strings.Contains(out, "replace \"") {
 		t.Errorf("the change was printed twice, once above the card and once in it:\n%s", out)
 	}
 	m.renderEvent(agent.Event{Type: "tool_result", ToolUseID: "1", ToolName: "Edit", Input: in, Content: "ok"})
 	out := stripANSI(m.transcript.String())
-	if strings.Count(out, "Edit a.go") != 1 || !strings.Contains(out, "  ✓ Edit") {
+	if strings.Count(out, "Edit(a.go)") != 1 || !strings.Contains(out, "  ⎿  done") {
 		t.Errorf("the result should sit under the early line, not repeat it:\n%s", out)
 	}
 }
@@ -76,7 +76,7 @@ func TestInterruptedCallsAreNotLost(t *testing.T) {
 	m.setState(stateRunning)
 	m.renderEvent(agent.Event{Type: "tool_use", ToolUseID: "1", ToolName: "Bash", Input: map[string]any{"command": "sleep 60"}})
 	m.update(doneMsg{err: context.Canceled})
-	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "⊘ Bash sleep 60 · stopped") {
+	if out := stripANSI(m.transcript.String()); !strings.Contains(out, "⊘ Bash(sleep 60) · stopped") {
 		t.Errorf("got:\n%s", out)
 	}
 }
@@ -91,12 +91,12 @@ func TestReadRunIsOneLine(t *testing.T) {
 	for i, f := range []string{"main.go", "main_test.go", "go.mod"} {
 		call(m, string(rune('a'+i)), "Read", map[string]any{"file_path": "/proj/" + f}, "1\tx", false)
 	}
-	if !strings.Contains(stripANSI(m.frame()), "✓ Read 3 files · main.go, main_test.go, go.mod") {
+	if !strings.Contains(stripANSI(m.frame()), "● Read 3 files · main.go, main_test.go, go.mod") {
 		t.Errorf("held reads not shown live:\n%s", stripANSI(m.frame()))
 	}
 	call(m, "d", "Bash", map[string]any{"command": "go test ./..."}, "ok", false)
 	out := stripANSI(m.transcript.String())
-	want := "✓ Read 3 files · main.go, main_test.go, go.mod\n✓ Bash go test ./..."
+	want := "● Read 3 files · main.go, main_test.go, go.mod\n\n● Bash(go test ./...)"
 	if !strings.HasPrefix(out, want) {
 		t.Errorf("got:\n%s\nwant prefix:\n%s", out, want)
 	}
@@ -119,7 +119,7 @@ func TestBackgroundStartIsOneLine(t *testing.T) {
 	m.renderEvent(agent.Event{Type: "tool_result", ToolUseID: "1", ToolName: "Bash",
 		Content: "Started job provision.sh (bash_1). Read its output with BashOutput…",
 		Data:    map[string]any{"job": "provision.sh", "job_id": "bash_1"}})
-	if out := strings.TrimSpace(stripANSI(m.transcript.String())); out != "✓ Bash ./provision.sh · started as provision.sh" {
+	if out := strings.TrimSpace(stripANSI(m.transcript.String())); out != "● Bash(./provision.sh) · started as provision.sh" {
 		t.Errorf("got %q", out)
 	}
 }
