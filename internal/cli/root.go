@@ -1739,6 +1739,23 @@ func run(cmd *cobra.Command, opts *options) error {
 		transcript = tr
 	}
 
+	// A resumed session keeps the system prompt it started with when only the
+	// branch, the date, project files or MCP reachability changed: the prompt
+	// is under every thinking block's signature, and a rebuilt one dropped the
+	// whole history's reasoning on each resume. The change is told to the
+	// model on its next prompt instead (prompt.Reconcile).
+	storedPrompt, hasStored := "", false
+	if resumeID != "" {
+		storedPrompt, hasStored, _ = session.SystemPrompt(session.ExistingPath(cwd, resumeID))
+	}
+	var contextNote string
+	sysPrompt, contextNote = prompt.Reconcile(storedPrompt, hasStored, sysPrompt)
+	// Recorded lazily, with the first turn, so a process that never sends a
+	// prompt leaves no transcript behind; and only when this transcript does not
+	// already end on it (a fork writes to a new file, so it records it too).
+	recordPrompt := transcript != nil && (!hasStored || sysPrompt != storedPrompt || sessionID != resumeID)
+	var firstTurnMu sync.Mutex
+
 	loop := agent.New(provider, registry)
 
 	// Persist compaction summaries for token-saving resume (a Klaudia divergence).
@@ -1787,6 +1804,16 @@ func run(cmd *cobra.Command, opts *options) error {
 			FallbackModels:  fallbacks(s.Model),
 		}
 		turn.Apply(&opts)
+		firstTurnMu.Lock()
+		if recordPrompt {
+			_ = transcript.RecordSystemPrompt(sysPrompt)
+			recordPrompt = false
+		}
+		if contextNote != "" && opts.Prompt != "" {
+			opts.Prompt = contextNote + "\n\n" + opts.Prompt
+			contextNote = ""
+		}
+		firstTurnMu.Unlock()
 		return opts
 	}
 

@@ -5,6 +5,21 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **A resumed session no longer loses its reasoning.** The system prompt was
+  rebuilt by every process and names the git branch and today's date, and
+  carries project instructions, memory, knowledge and the MCP servers that
+  failed to connect, so a resume after any of those changed invalidated every
+  thinking block in the history at once (a thinking block's signature covers
+  the system prompt). Measured on one goal session: three resumes dropped 87,
+  125 and 147 blocks as the run moved branches and the date rolled over. A
+  session now records its system prompt and a resume reuses it when only those
+  parts changed, telling the model what changed in a
+  `<session-context-changed>` note on its next prompt. A change to Klaudia's
+  own instructions (an upgrade) still takes the fresh prompt, at the cost of
+  one drop. Reproduced live: a two-turn session with a branch switch between
+  the turns dropped its thinking block before, and none after.
+
 ### Changed
 - **Headless runs no longer print MCP servers' stderr unless `--verbose`.**
   A plain `klaudia -p` printed every stdio server's logging ahead of the
