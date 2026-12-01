@@ -48,6 +48,17 @@ release; `@main` tracks HEAD. `@latest` routes through `proxy.golang.org` and
 can lag a fresh tag by a few minutes — to force a refresh, prefix the command
 with `GOPROXY=direct`.
 
+For work not yet in a tag, install `@main` straight from GitHub:
+
+```bash
+GOPROXY=direct GONOSUMDB=github.com/greenthread-ai/klaudia \
+  CGO_ENABLED=0 go install github.com/greenthread-ai/klaudia/cmd/klaudia@main
+```
+
+`GONOSUMDB` skips the checksum database for this module only. A commit pushed
+minutes ago is one `sum.golang.org` has not fetched yet, and without it the
+install stops at "verifying module … 404 Not Found".
+
 Or take a prebuilt binary: each release on the GitHub releases page ships
 `klaudia_<version>_<os>_<arch>.tar.gz` for macOS and Linux on amd64 and arm64
 (no Windows build — it compiles, but nobody has run it), with
