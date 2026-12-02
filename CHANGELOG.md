@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.9.0 — 2026-12-02
+
 ### Added
 - **A command's file changes are shown and owned.** The Bash tool snapshots
   the working tree's changes (`git status`, with size, mtime and a small text
