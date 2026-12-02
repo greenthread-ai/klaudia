@@ -58,6 +58,11 @@ port mirrors (see `internal/version`).
   that, shows a diff and can be undone.
 
 ### Fixed
+- **An MCP tool with no arguments no longer breaks the session.** Its schema
+  (`{"type":"object"}`, or `{}`) has no `properties`, the tool was sent with
+  no `input_schema` at all, and the API refused every request with
+  "input_schema: Field required", not only calls to that tool. A missing
+  `properties` is now sent as `{}`.
 - **`klaudia --version` dates an `@main` install correctly.** A build from a
   commit after a tag has a pseudo-version like
   `v0.8.1-0.20261201080512-4ba51f582e75`, and the date was read without the

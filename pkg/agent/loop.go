@@ -1777,6 +1777,13 @@ var structuralKeys = []string{"$defs", "definitions", "anyOf", "oneOf", "allOf"}
 // properties and required, plus the structural keywords above.
 func inputSchemaParam(raw json.RawMessage) anthropic.BetaToolInputSchemaParam {
 	props, required := splitSchema(raw)
+	if props == nil {
+		// A tool with no arguments ({"type":"object"}, or {} from some MCP
+		// servers) has no properties. Left nil, the param is the SDK's zero
+		// value, input_schema is omitted from the tool, and the API rejects
+		// every request with "input_schema: Field required".
+		props = map[string]any{}
+	}
 	p := anthropic.BetaToolInputSchemaParam{Properties: props, Required: required}
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) == nil {

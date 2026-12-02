@@ -4,7 +4,23 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/anthropics/anthropic-sdk-go"
 )
+
+// A tool with no arguments must still send an input_schema. MCP servers
+// describe one as {"type":"object"} or {}; with no properties the param was
+// the SDK's zero value, input_schema was dropped from the tool, and the API
+// refused every request in the session.
+func TestInputSchemaNoArguments(t *testing.T) {
+	for _, raw := range []string{`{"type":"object"}`, `{}`, `{"type":"object","properties":{}}`} {
+		tp := anthropic.BetaToolParam{Name: "memory_stats", InputSchema: inputSchemaParam(json.RawMessage(raw))}
+		b, _ := json.Marshal(anthropic.BetaToolUnionParam{OfTool: &tp})
+		if want := `"input_schema":{"properties":{},"type":"object"}`; !strings.Contains(string(b), want) {
+			t.Errorf("%s: input_schema missing or wrong:\n got %s\nwant it to contain %s", raw, b, want)
+		}
+	}
+}
 
 // A Pydantic/zod-style schema keeps its $defs, so "$ref" resolves; a built-in
 // tool's schema (additionalProperties, no $defs) is sent exactly as before.
