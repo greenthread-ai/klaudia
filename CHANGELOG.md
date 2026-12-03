@@ -5,6 +5,33 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **The browser can click and type.** `BrowserNavigate` and `BrowserSnapshot`
+  now list the page's buttons, links and fields from the accessibility tree,
+  each with a ref, and `BrowserClick` and `BrowserType` act on them: log in,
+  fill a form, choose from a select, work through a web app. Before, the
+  browser could look at a page but not act on it, so a session asked to review
+  an app behind a sign-in went looking for a tool, found none, and wrote a
+  Playwright script. A ref from a page the browser has left is refused rather
+  than "clicked", and a password field's value is never reported. The two
+  tools are latched: kept out of every request until a navigate, snapshot or
+  screenshot opens a page.
+
+### Changed
+- **ToolSearch answers the question that was asked.** It says which loaded
+  tools a query names instead of answering with the best-scoring deferred one;
+  its description names the MCP servers and built-ins it holds; a camelCase
+  guess at a tool name is split into words; a description matches at the start
+  of a word only ("form" no longer finds "information"); a fuzzy name match
+  must be built from the starts of the name's words ("page" no longer finds
+  blender_assign_material); and a tool that matched one word of its
+  description is not loaded when others answered more of the query.
+- **The exit note says where the session went.** On quit Klaudia prints the
+  transcript's path and how to come back: `klaudia` here continues it
+  (`--new-session` for a fresh one), and `klaudia -r <id>` returns to it once
+  newer sessions have taken its place. A session whose transcript could not
+  be opened prints nothing, instead of claiming a save that did not happen.
+
 ## v0.9.0 — 2026-12-02
 
 ### Added

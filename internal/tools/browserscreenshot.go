@@ -89,7 +89,7 @@ func (b *BrowserScreenshot) CheckPermissions(pctx permission.Context, _ permissi
 	return networkClassDecision(pctx)
 }
 
-func (b *BrowserScreenshot) Execute(_ context.Context, _ Context, raw json.RawMessage) ([]Result, error) {
+func (b *BrowserScreenshot) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]Result, error) {
 	var in BrowserScreenshotInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
@@ -126,6 +126,10 @@ func (b *BrowserScreenshot) Execute(_ context.Context, _ Context, raw json.RawMe
 	if len(data) > maxImageBytes {
 		return []Result{{Content: fmt.Sprintf("Error: the screenshot is %d bytes, over the %d-byte limit for an image; capture the viewport instead of the full page", len(data), maxImageBytes), IsError: true}}, nil
 	}
+
+	// A screenshot shows a page but issues no refs; the latch opens anyway so
+	// the next step can take a BrowserSnapshot and act on what it saw.
+	latchBrowserActions(tctx)
 
 	kind := "viewport"
 	if in.FullPage {

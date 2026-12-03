@@ -50,7 +50,9 @@ func NewBrowserSnapshot(engine *browser.Engine) (*BrowserSnapshot, error) {
 func (b *BrowserNavigate) Name() string { return "BrowserNavigate" }
 
 func (b *BrowserNavigate) Description(context.Context) (string, error) {
-	return "Navigate the shared lazy headless Chrome browser to a URL. Use BrowserSnapshot afterward to inspect the rendered page.", nil
+	return "Navigate the shared headless Chrome browser to a URL. Returns the page's URL, title and its actionable elements " +
+		"(buttons, links, fields), each with a ref to pass to BrowserClick or BrowserType — so you can log in, fill forms and " +
+		"click through a web app; those two tools become available once a page is open. Use BrowserSnapshot with include_markdown=true to read the page's text, BrowserScreenshot to see it.", nil
 }
 
 func (b *BrowserNavigate) InputSchema() json.RawMessage { return b.schema.Raw }
@@ -76,7 +78,7 @@ func (b *BrowserNavigate) CheckPermissions(pctx permission.Context, _ permission
 	return networkClassDecision(pctx)
 }
 
-func (b *BrowserNavigate) Execute(_ context.Context, _ Context, raw json.RawMessage) ([]Result, error) {
+func (b *BrowserNavigate) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]Result, error) {
 	var in BrowserNavigateInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
@@ -87,21 +89,18 @@ func (b *BrowserNavigate) Execute(_ context.Context, _ Context, raw json.RawMess
 	if err := b.engine.Navigate(in.URL); err != nil {
 		return []Result{{Content: fmt.Sprintf("Error: %v", err), IsError: true}}, nil
 	}
-	snap, err := b.engine.Snapshot(false, false)
-	if err != nil {
-		return []Result{{Content: fmt.Sprintf("Error: %v", err), IsError: true}}, nil
+	res := pageResult(b.engine, false, false)
+	if !res[0].IsError {
+		latchBrowserActions(tctx)
 	}
-	out, err := json.MarshalIndent(snap, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return []Result{{Content: string(out)}}, nil
+	return res, nil
 }
 
 func (b *BrowserSnapshot) Name() string { return "BrowserSnapshot" }
 
 func (b *BrowserSnapshot) Description(context.Context) (string, error) {
-	return "Capture the shared browser's current page. Can include rendered HTML and/or markdown; use include_markdown=true for readable page content.", nil
+	return "Capture the shared browser's current page: its URL, title and actionable elements (buttons, links, fields), each with a ref " +
+		"for BrowserClick or BrowserType. Taking one issues fresh refs. Can include rendered HTML and/or markdown; use include_markdown=true for readable page content.", nil
 }
 
 func (b *BrowserSnapshot) InputSchema() json.RawMessage { return b.schema.Raw }
@@ -116,7 +115,7 @@ func (b *BrowserSnapshot) CheckPermissions(pctx permission.Context, _ permission
 	return networkClassDecision(pctx)
 }
 
-func (b *BrowserSnapshot) Execute(_ context.Context, _ Context, raw json.RawMessage) ([]Result, error) {
+func (b *BrowserSnapshot) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]Result, error) {
 	var in BrowserSnapshotInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
@@ -124,15 +123,11 @@ func (b *BrowserSnapshot) Execute(_ context.Context, _ Context, raw json.RawMess
 	if b.engine == nil {
 		return []Result{{Content: "Error: browser engine is not configured", IsError: true}}, nil
 	}
-	snap, err := b.engine.Snapshot(in.IncludeHTML, in.IncludeMarkdown)
-	if err != nil {
-		return []Result{{Content: fmt.Sprintf("Error: %v", err), IsError: true}}, nil
+	res := pageResult(b.engine, in.IncludeHTML, in.IncludeMarkdown)
+	if !res[0].IsError {
+		latchBrowserActions(tctx)
 	}
-	out, err := json.MarshalIndent(snap, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return []Result{{Content: string(out)}}, nil
+	return res, nil
 }
 
 func validateHTTPURL(raw string) error {

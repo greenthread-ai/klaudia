@@ -1,7 +1,8 @@
 // Package browser provides a lazily-launched headless-Chrome engine (driven over
 // the Chrome DevTools Protocol) plus web search, used by the BrowserFetch,
-// BrowserSearch, BrowserNavigate, BrowserSnapshot, and BrowserScreenshot tools. Nothing spawns until a
-// web tool actually runs, and the browser is closed at session end.
+// BrowserSearch, BrowserNavigate, BrowserSnapshot, BrowserScreenshot,
+// BrowserClick and BrowserType tools. Nothing spawns until a web tool actually
+// runs, and the browser is closed at session end.
 package browser
 
 import (
@@ -28,6 +29,11 @@ type Engine struct {
 
 	mu      sync.Mutex
 	browser *Browser
+
+	// refMu guards refs, the element refs the last listing issued
+	// (interact.go). Separate from mu, which RunWithTimeout takes.
+	refMu sync.Mutex
+	refs  refTable
 }
 
 type Snapshot struct {
@@ -141,6 +147,7 @@ func (e *Engine) Navigate(url string) error {
 	if url == "" {
 		return fmt.Errorf("url required")
 	}
+	e.forgetRefs()
 	return e.RunWithTimeout(defaultNavigateTimeout, func(ctx context.Context) error {
 		if err := chromedp.Do(ctx, commitNavigation(url)); err != nil {
 			return err

@@ -826,6 +826,15 @@ func (n *mcpReloadNotifier) emit(ev mcp.ReloadEvent) {
 	}
 }
 
+// transcriptPath is where tr writes, or "" when the transcript could not be
+// opened and nothing is being recorded.
+func transcriptPath(tr *session.Transcript) string {
+	if tr == nil {
+		return ""
+	}
+	return tr.Path()
+}
+
 // gitBranch returns the current git branch for dir, or "" if not a repo.
 func gitBranch(dir string) string {
 	cmd := gitprobe.Command(dir, "rev-parse", "--abbrev-ref", "HEAD")
@@ -1530,15 +1539,17 @@ func run(cmd *cobra.Command, opts *options) error {
 			// Only what is withheld: the rest is already in every request, and
 			// a search that answers with Read or Bash wastes the model's turn.
 			catalog := make([]tools.ToolInfo, 0, len(deferred))
+			var loaded []string
 			for _, t := range all {
 				if !deferred[t.Name()] {
+					loaded = append(loaded, t.Name())
 					continue
 				}
 				desc, _ := t.Description(ctx)
 				catalog = append(catalog, tools.ToolInfo{Name: t.Name(), Description: desc})
 			}
 			if ts, terr := tools.NewToolSearch(catalog); terr == nil {
-				all = append(all, ts)
+				all = append(all, ts.WithLoaded(loaded))
 			}
 		}
 		return all, deferred
@@ -1827,7 +1838,8 @@ func run(cmd *cobra.Command, opts *options) error {
 			PromptHistory: session.NewPromptHistory(session.PromptHistoryPath(cwd), tui.MaxInputHistory),
 			// Effective model (flag or config default), never "" — otherwise a
 			// non-Anthropic provider would wrongly resolve to the Anthropic default.
-			SessionID: sessionID,
+			SessionID:      sessionID,
+			TranscriptPath: transcriptPath(transcript),
 			ApprovePlan: func() (plan.Snapshot, error) {
 				err := planStore.Approve("")
 				return planStore.Snapshot(), err

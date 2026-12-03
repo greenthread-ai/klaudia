@@ -197,6 +197,7 @@ func TestQuitLeavesAResumeLineAndAnEmptyFrame(t *testing.T) {
 	m := newTestModel()
 	m.resize(100, 30)
 	m.sess.SessionID = "abc-123"
+	m.sess.TranscriptPath = "/tmp/sessions/abc-123.jsonl"
 	m.history = make([]anthropic.BetaMessageParam, 1)
 	_, cmd := m.handleSlash("/quit")
 	if !isQuit(cmd) {

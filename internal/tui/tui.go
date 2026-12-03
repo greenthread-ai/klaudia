@@ -42,6 +42,7 @@ type RunFunc = agent.RunFunc
 // RunFunc should read these fields fresh on each call.
 type Session struct {
 	SessionID      string         // transcript/session id used by --resume
+	TranscriptPath string         // where the transcript is written; "" = not recorded
 	Model          string         // model alias or full ID ("" = default)
 	ResolvedModel  string         // concrete model id for display
 	Effort         api.Effort     // how hard the model works per response ("" = provider default)

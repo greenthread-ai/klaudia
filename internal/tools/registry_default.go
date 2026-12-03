@@ -56,8 +56,17 @@ func WithLSP(p *lsp.Pool) RegOption { return func(o *regOptions) { o.lsp = p } }
 // narrower code-intelligence lookups: useful when wanted, but four more
 // definitions in every request otherwise. Diagnostics, Definition and
 // References stay loaded; they are the edit-check-fix loop.
+//
+// BrowserClick and BrowserType are deferred differently: they are latched.
+// Acting on a page needs a page, so a successful BrowserNavigate,
+// BrowserSnapshot or BrowserScreenshot reveals them (latchBrowserActions),
+// and a session that never opens one never carries their definitions.
+// ToolSearch still finds them for a model that asks first. What they are not
+// is hidden: BrowserNavigate's description names them, because a capability
+// the model has no reason to expect is one it does not look for (media.go).
 var DeferredBuiltins = map[string]bool{
 	"Implementation": true, "Hover": true, "DocumentSymbols": true, "Rename": true,
+	"BrowserClick": true, "BrowserType": true,
 }
 
 // DefaultRegistry builds the registry of all implemented local tools, with the
@@ -119,6 +128,8 @@ func DefaultRegistry(executor sandbox.Executor, opts ...RegOption) (*Registry, e
 		{"BrowserNavigate", func() (Tool, error) { return NewBrowserNavigate(engine) }},
 		{"BrowserSnapshot", func() (Tool, error) { return NewBrowserSnapshot(engine) }},
 		{"BrowserScreenshot", func() (Tool, error) { return NewBrowserScreenshot(engine) }},
+		{"BrowserClick", func() (Tool, error) { return NewBrowserClick(engine) }},
+		{"BrowserType", func() (Tool, error) { return NewBrowserType(engine) }},
 	}
 	// LSP code-intel tools are registered only when a language-server pool is
 	// supplied (i.e. the interactive/headless CLI, not bare tests). The ones
