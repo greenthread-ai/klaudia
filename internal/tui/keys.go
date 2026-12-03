@@ -543,14 +543,34 @@ func (m *Model) cursorAtEnd() bool {
 	return m.input.Line() == len(lines)-1 && m.input.LineInfo().StartColumn+m.input.LineInfo().CharOffset == len([]rune(last))
 }
 
-// quit leaves Klaudia: one line saying how to come back to this session, then
-// an empty frame and exit. Sequenced, not batched — a batched Println could
-// lose the race with Quit and never be printed.
+// quit leaves Klaudia: a note on where this session went and how to come back
+// to it, then an empty frame and exit. Sequenced, not batched — a batched
+// Println could lose the race with Quit and never be printed.
 func (m *Model) quit() tea.Cmd {
 	m.quitting = true
-	if len(m.history) > 0 && m.sess != nil && m.sess.SessionID != "" {
-		m.appendLine(hintStyle.Render("Session saved — run klaudia here to pick it up again, or klaudia -r " +
-			m.sess.SessionID + " for this one."))
+	if len(m.history) > 0 && m.sess != nil {
+		if note := exitNote(m.sess.SessionID, m.sess.TranscriptPath); note != "" {
+			m.appendLine(hintStyle.Render(note))
+		}
 	}
 	return tea.Sequence(m.out.drainCmd(), tea.Quit)
+}
+
+// exitNote says where the session was saved and how to get back to it, or ""
+// when nothing was recorded: a session whose transcript could not be opened
+// was not saved, and saying so would send the user looking for a file that
+// is not there.
+//
+// Plain `klaudia` in the same directory already continues the most recent
+// session, so the note says that is the default, and spells out the two
+// things it does not cover: starting fresh, and returning to this session
+// once a newer one has taken its place. Both commands look the session up by
+// directory, so neither works from elsewhere and the note does not suggest it.
+func exitNote(id, path string) string {
+	if id == "" || path == "" {
+		return ""
+	}
+	return "Session saved to " + tildePath(path) + "\n" +
+		"klaudia here continues it (--new-session for a fresh one); " +
+		"klaudia -r " + id + " returns to it after newer sessions."
 }

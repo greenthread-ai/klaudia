@@ -26,6 +26,11 @@ port mirrors (see `internal/version`).
   must be built from the starts of the name's words ("page" no longer finds
   blender_assign_material); and a tool that matched one word of its
   description is not loaded when others answered more of the query.
+- **The exit note says where the session went.** On quit Klaudia prints the
+  transcript's path and how to come back: `klaudia` here continues it
+  (`--new-session` for a fresh one), and `klaudia -r <id>` returns to it once
+  newer sessions have taken its place. A session whose transcript could not
+  be opened prints nothing, instead of claiming a save that did not happen.
 
 ## v0.9.0 — 2026-12-02
 
