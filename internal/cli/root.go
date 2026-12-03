@@ -1530,15 +1530,17 @@ func run(cmd *cobra.Command, opts *options) error {
 			// Only what is withheld: the rest is already in every request, and
 			// a search that answers with Read or Bash wastes the model's turn.
 			catalog := make([]tools.ToolInfo, 0, len(deferred))
+			var loaded []string
 			for _, t := range all {
 				if !deferred[t.Name()] {
+					loaded = append(loaded, t.Name())
 					continue
 				}
 				desc, _ := t.Description(ctx)
 				catalog = append(catalog, tools.ToolInfo{Name: t.Name(), Description: desc})
 			}
 			if ts, terr := tools.NewToolSearch(catalog); terr == nil {
-				all = append(all, ts)
+				all = append(all, ts.WithLoaded(loaded))
 			}
 		}
 		return all, deferred

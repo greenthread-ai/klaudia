@@ -387,3 +387,73 @@ func TestHasWord(t *testing.T) {
 		}
 	}
 }
+
+// The session that prompted these rules: asked to log in to a web app, the
+// model searched for browser interaction twice and was answered with an LSP
+// hover tool (for "type" in "its type" and "form" in "information") and a
+// Blender tool (for "page", scattered through blender_assign_material).
+func TestBrowserInteractionQueriesFromTheField(t *testing.T) {
+	catalog := []ToolInfo{
+		{Name: "Hover", Description: "Show the language server's hover information for the symbol at a file position — its type, signature, and documentation."},
+		{Name: "mcp__blender__blender_assign_material", Description: "Assign a material to an object's first material slot."},
+		{Name: "mcp__gsol__godot_docs", Description: "Fetch Godot Engine documentation. Returns clean markdown."},
+		{Name: "BrowserClick", Description: "Click an element on the shared browser's current page by its ref."},
+		{Name: "BrowserType", Description: "Fill in a field on the shared browser's current page."},
+		{Name: "mcp__x__list", Description: "List things"},
+	}
+	for _, q := range []string{"browser click type fill form", "BrowserClick BrowserType web page interaction"} {
+		ts, err := NewToolSearch(catalog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ts.WithLoaded([]string{"BrowserNavigate", "BrowserSnapshot", "Read"})
+		raw, _ := json.Marshal(ToolSearchInput{Query: q})
+		var revealed []string
+		res, err := ts.Execute(context.Background(), Context{Reveal: func(n ...string) { revealed = append(revealed, n...) }}, raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(revealed)
+		if want := []string{"BrowserClick", "BrowserType"}; !slices.Equal(revealed, want) {
+			t.Errorf("%q revealed %v, want %v", q, revealed, want)
+		}
+		if !strings.Contains(res[0].Content, "Already loaded") || !strings.Contains(res[0].Content, "BrowserNavigate") || strings.Contains(res[0].Content, "Read") {
+			t.Errorf("%q: loaded browser tools not named:\n%s", q, res[0].Content)
+		}
+	}
+}
+
+func TestQueryTermsSplitsCamelCase(t *testing.T) {
+	got := queryTerms("BrowserClick godot_docs MCP Click click")
+	want := []string{"browser", "click", "godot_docs", "mcp"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("queryTerms = %v, want %v", got, want)
+	}
+}
+
+func TestSegmentPrefixes(t *testing.T) {
+	for _, c := range []struct {
+		term, name string
+		want       bool
+	}{
+		{"gametime", "mcp__gsol__godot_game_time", true},
+		{"godocs", "mcp__gsol__godot_docs", true},
+		{"page", "mcp__blender__blender_assign_material", false},
+		{"amat", "mcp__blender__blender_assign_material", true},
+	} {
+		if got := segmentPrefixes(c.term, nameSegments(c.name)); got != c.want {
+			t.Errorf("segmentPrefixes(%q, %q) = %v, want %v", c.term, c.name, got, c.want)
+		}
+	}
+}
+
+func TestDescriptionNamesWhatIsDeferred(t *testing.T) {
+	ts, err := NewToolSearch([]ToolInfo{{Name: "mcp__grt__a"}, {Name: "mcp__grt__b"}, {Name: "mcp__blender__c"}, {Name: "Hover"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	desc, _ := ts.Description(context.Background())
+	if !strings.Contains(desc, "blender (1), grt (2)") || !strings.Contains(desc, "Hover") {
+		t.Fatalf("description does not name the catalog: %s", desc)
+	}
+}

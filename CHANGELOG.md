@@ -17,6 +17,16 @@ port mirrors (see `internal/version`).
   tools are latched: kept out of every request until a navigate, snapshot or
   screenshot opens a page.
 
+### Changed
+- **ToolSearch answers the question that was asked.** It says which loaded
+  tools a query names instead of answering with the best-scoring deferred one;
+  its description names the MCP servers and built-ins it holds; a camelCase
+  guess at a tool name is split into words; a description matches at the start
+  of a word only ("form" no longer finds "information"); a fuzzy name match
+  must be built from the starts of the name's words ("page" no longer finds
+  blender_assign_material); and a tool that matched one word of its
+  description is not loaded when others answered more of the query.
+
 ## v0.9.0 — 2026-12-02
 
 ### Added
