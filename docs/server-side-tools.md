@@ -279,7 +279,7 @@ Server-side features are gated behind beta headers sent as `anthropic-beta`:
 | Web Fetch | Anthropic `web_fetch` server tool (preferred on Claude models) with local `BrowserFetch` / `BrowserNavigate` / `BrowserSnapshot` → Markdown as the fallback |
 | MCP | local stdio + HTTP/SSE MCP servers — `internal/mcp` |
 | Code Execution | container sandbox for the Bash tool (`sandbox.mode = "container"`) |
-| Browser Automation | the local browser tools above; an MCP browser server can be registered for richer control |
+| Browser Automation | the local browser tools above, plus `BrowserClick` / `BrowserType` acting on the page by accessibility-tree refs (`internal/browser/interact.go`); latched — deferred until a navigate, snapshot or screenshot opens a page |
 
 The Anthropic server-side `web_search` / `web_fetch` betas remain available when
 running on the Anthropic provider (`pkg/agent/webtools.go`). The local

@@ -5,6 +5,18 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **The browser can click and type.** `BrowserNavigate` and `BrowserSnapshot`
+  now list the page's buttons, links and fields from the accessibility tree,
+  each with a ref, and `BrowserClick` and `BrowserType` act on them: log in,
+  fill a form, choose from a select, work through a web app. Before, the
+  browser could look at a page but not act on it, so a session asked to review
+  an app behind a sign-in went looking for a tool, found none, and wrote a
+  Playwright script. A ref from a page the browser has left is refused rather
+  than "clicked", and a password field's value is never reported. The two
+  tools are latched: kept out of every request until a navigate, snapshot or
+  screenshot opens a page.
+
 ## v0.9.0 — 2026-12-02
 
 ### Added

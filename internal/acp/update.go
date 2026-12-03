@@ -331,6 +331,8 @@ var salientKey = map[string]string{
 	"BrowserFetch":      "url",
 	"BrowserNavigate":   "url",
 	"BrowserScreenshot": "url",
+	"BrowserClick":      "element",
+	"BrowserType":       "element",
 	"Skill":             "name",
 	"ToolSearch":        "query",
 	"Memory":            "operation",
@@ -424,6 +426,8 @@ var toolKinds = map[string]string{
 
 	"BrowserFetch":    kindFetch,
 	"BrowserNavigate": kindFetch,
+	"BrowserClick":    kindFetch,
+	"BrowserType":     kindFetch,
 
 	"ExitPlanMode": kindSwitchMode,
 }

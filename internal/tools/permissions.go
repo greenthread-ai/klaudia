@@ -73,7 +73,8 @@ func allowAlways(permission.Context) permission.Decision {
 
 // networkClassDecision is the intrinsic decision for tools that reach the
 // network or drive a real browser with a persistent profile (BrowserSearch,
-// BrowserFetch, BrowserNavigate, BrowserSnapshot, BrowserScreenshot). Fetching things is ordinary
+// BrowserFetch, BrowserNavigate, BrowserSnapshot, BrowserScreenshot, BrowserClick,
+// BrowserType). Fetching things is ordinary
 // work and changes nothing on this machine, but it is not side-effect-free, so
 // read-only plan mode still refuses it.
 func networkClassDecision(pctx permission.Context) permission.Decision {
