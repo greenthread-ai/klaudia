@@ -130,8 +130,9 @@ on-disk spill the per-result cap uses. A nil `Spiller` is valid and the
 placeholder then promises no file.
 
 `Microcompact` therefore runs two passes. `compact()` is called at the top of
-every turn, so the first pass prices the placeholders *without* paths and
-checks `MinTokensToSave`, letting the floor reject the pass before anything is
+every turn, so the first pass prices the placeholders with a path-sized
+allowance (`spillPathAllowance`; pricing them with no path let a very long
+session clear the floor with nothing to save) and checks `MinTokensToSave`, letting the floor reject the pass before anything is
 written — a single pass would write a fresh set of spill files on every turn a
 conversation spent sitting just under that floor. The second pass spills and
 recomputes the exact saving with the real paths in place.
@@ -286,3 +287,8 @@ message, and `CharTokens` the estimate's rate. The thresholds, `Calibration`,
 `SummaryInstruction` and `SummaryEffort` take no messages and are used as they
 are.
 
+A product must keep the compacted history and pass it to the next round, as the
+agent loop does. `MinSave` is what batches elisions, and it only batches when
+the earlier placeholders are there to be skipped: compacting the original
+history afresh each round moves the elision point with every new result, and
+the prompt cache is lost from that point each time.

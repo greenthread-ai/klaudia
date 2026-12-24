@@ -161,7 +161,7 @@ func Microcompact(messages []anthropic.BetaMessageParam, spill Spiller) ([]anthr
 			}
 		}
 	}
-	res := MicrocompactResults(r, DefaultLimits, spill)
+	res := MicrocompactResults(r, DefaultLimits(), spill)
 	if r.out == nil {
 		return messages, res
 	}
@@ -170,10 +170,7 @@ func Microcompact(messages []anthropic.BetaMessageParam, spill Spiller) ([]anthr
 
 // sdkResults is ToolResults over the SDK's message list. Replace copies the
 // list, and each message it touches, the first time: the input is never
-// changed. (Skipping earlier placeholders is load-bearing: see
-// MicrocompactResults. Without it every turn re-elided every earlier
-// placeholder: ~1,200 files written per turn in one long goal session, 15,728
-// of 20,200 spill files holding nothing but an earlier placeholder.)
+// changed.
 type sdkResults struct {
 	in, out []anthropic.BetaMessageParam
 	locs    [][2]int // tool_result blocks, as (message, block)
@@ -215,12 +212,6 @@ var spillPathAllowance = strings.Repeat("x", 80)
 
 // elidedMarker opens every placeholder elidedPlaceholder builds, old and new.
 const elidedMarker = "[Old tool result elided to save context"
-
-// isElided reports whether a tool result is already a microcompact
-// placeholder.
-func isElided(tr *anthropic.BetaToolResultBlockParam) bool {
-	return strings.HasPrefix(toolResultText(tr), elidedMarker)
-}
 
 // toolResultText concatenates the text blocks of a tool result. Images carry
 // no text and are not recoverable through a spill file, so they are skipped.
