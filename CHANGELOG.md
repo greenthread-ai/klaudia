@@ -12,7 +12,7 @@ port mirrors (see `internal/version`).
   chats first: a long artifact chat filled a 64k window and ended with an empty
   reply). `LimitsFor(window)` scales the thresholds to a smaller window;
   `SummaryText` and `CharTokens` are exported. `Microcompact` is now an adapter
-  over the new core and behaves as before; Klaudia keeps `DefaultLimits`.
+  over the new core, and takes the `Limits` to apply.
 - **The browser can click and type.** `BrowserNavigate` and `BrowserSnapshot`
   now list the page's buttons, links and fields from the accessibility tree,
   each with a ref, and `BrowserClick` and `BrowserType` act on them: log in,
@@ -25,6 +25,12 @@ port mirrors (see `internal/version`).
   screenshot opens a page.
 
 ### Changed
+- **Small context windows compact properly.** Under 200k, the point where old
+  tool results are elided now scales with the window. On a 64k model the
+  conversation used to be summarised before eliding was ever tried, which
+  loses more. And a window under about 33k no longer asks for a summary on
+  every turn: its threshold had come out below zero. Nothing changes at 200k
+  and above.
 - **ToolSearch answers the question that was asked.** It says which loaded
   tools a query names instead of answering with the best-scoring deferred one;
   its description names the MCP servers and built-ins it holds; a camelCase

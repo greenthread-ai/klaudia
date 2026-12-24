@@ -817,7 +817,9 @@ func (l *Loop) compact(ctx context.Context, messages []anthropic.BetaMessagePara
 		opts.NoMicrocompact = true
 	}
 	if !opts.NoMicrocompact {
-		if out, res := compaction.Microcompact(messages, elisionSpiller(opts.Spill)); res.Compacted {
+		// Sized to the window: at the 200k limits, a 64k model's history was
+		// summarised before its tool results were ever large enough to elide.
+		if out, res := compaction.Microcompact(messages, compaction.LimitsFor(opts.ContextWindow), elisionSpiller(opts.Spill)); res.Compacted {
 			messages = out
 			if emit != nil {
 				emit(Event{Type: EventCompaction, Content: fmt.Sprintf("microcompact: elided %d old tool results (~%d tokens saved)", res.ElidedCount, res.TokensSaved)})

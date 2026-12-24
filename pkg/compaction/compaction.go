@@ -145,14 +145,15 @@ type Result struct {
 }
 
 // Microcompact elides the content of tool results older than the most recent
-// KeepLastNResults, but only when tool-result tokens exceed the threshold and
-// the savings clear MinTokensToSave. It never calls the model. The returned
-// slice is a new slice; inputs are not mutated.
+// lim.KeepLast, but only when tool-result tokens exceed lim.Threshold and the
+// savings clear lim.MinSave (LimitsFor sizes them to the model's window). It
+// never calls the model. The returned slice is a new slice; inputs are not
+// mutated.
 //
 // spill, when non-nil, receives each elided result's full text and returns a
 // path named in the placeholder, so an elision is recoverable rather than a
 // deletion. See Spiller.
-func Microcompact(messages []anthropic.BetaMessageParam, spill Spiller) ([]anthropic.BetaMessageParam, Result) {
+func Microcompact(messages []anthropic.BetaMessageParam, lim Limits, spill Spiller) ([]anthropic.BetaMessageParam, Result) {
 	r := &sdkResults{in: messages}
 	for mi, m := range messages {
 		for bi, blk := range m.Content {
@@ -161,7 +162,7 @@ func Microcompact(messages []anthropic.BetaMessageParam, spill Spiller) ([]anthr
 			}
 		}
 	}
-	res := MicrocompactResults(r, DefaultLimits(), spill)
+	res := MicrocompactResults(r, lim, spill)
 	if r.out == nil {
 		return messages, res
 	}
@@ -232,20 +233,22 @@ type Thresholds struct {
 	BlockingLimit    int // hard stop
 }
 
-// ComputeThresholds mirrors calculateTokenThresholds (05-app-core.js:117395).
+// ComputeThresholds mirrors calculateTokenThresholds (05-app-core.js:117395),
+// with floors for small windows. The offsets are fixed sizes chosen for 200k;
+// taken from a window under about 33k they left a compact threshold below
+// zero, so every turn asked for a summary, an empty conversation included.
+// Compaction now never triggers below half the window. The floors take over
+// at 66k (compact), 60k (effective) and 57.5k (blocking); from 66k up the
+// figures are what they always were.
 func ComputeThresholds(contextWindow int) Thresholds {
 	if contextWindow <= 0 {
 		contextWindow = DefaultContextWindow
 	}
-	reserve := MaxReservedTokens
-	if contextWindow < reserve {
-		reserve = contextWindow / 2
-	}
-	eff := contextWindow - reserve
+	eff := contextWindow - MaxReservedTokens
 	return Thresholds{
-		EffectiveWindow:  eff,
-		CompactThreshold: eff - CompactBufferTokens,
-		BlockingLimit:    eff - BlockingLimitOffset,
+		EffectiveWindow:  max(eff, contextWindow*2/3),
+		CompactThreshold: max(eff-CompactBufferTokens, contextWindow/2),
+		BlockingLimit:    max(eff-BlockingLimitOffset, contextWindow*3/5),
 	}
 }
 
