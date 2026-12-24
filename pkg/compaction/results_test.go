@@ -1,6 +1,7 @@
 package compaction
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -81,5 +82,23 @@ func TestSummaryTextIsWhatReplaceWithSummaryCarries(t *testing.T) {
 	msgs := ReplaceWithSummary("  they did one and two \n")
 	if got := msgs[0].Content[0].OfText.Text; got != SummaryText("they did one and two") {
 		t.Errorf("ReplaceWithSummary = %q, SummaryText = %q", got, SummaryText("they did one and two"))
+	}
+}
+
+func TestCheckSummaryRefusesWhatMustNotReplaceAHistory(t *testing.T) {
+	tests := []struct {
+		name, summary string
+		truncated     bool
+		want          error
+	}{
+		{name: "complete", summary: "they did one and two"},
+		{name: "cut off", summary: "**Goal m", truncated: true, want: ErrSummaryTruncated},
+		{name: "cut off before any text", truncated: true, want: ErrSummaryTruncated},
+		{name: "blank", summary: " \n", want: ErrSummaryEmpty},
+	}
+	for _, tc := range tests {
+		if got := CheckSummary(tc.summary, tc.truncated); !errors.Is(got, tc.want) {
+			t.Errorf("%s: CheckSummary = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

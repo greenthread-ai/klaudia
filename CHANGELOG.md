@@ -12,7 +12,8 @@ port mirrors (see `internal/version`).
   chats first: a long artifact chat filled a 64k window and ended with an empty
   reply). `LimitsFor(window)` scales the thresholds to a smaller window;
   `SummaryText` and `CharTokens` are exported. `Microcompact` is now an adapter
-  over the new core, and takes the `Limits` to apply.
+  over the new core, and takes the `Limits` to apply. `CheckSummary` is the
+  rule that a cut-off or blank summary never replaces a history.
 - **The browser can click and type.** `BrowserNavigate` and `BrowserSnapshot`
   now list the page's buttons, links and fields from the accessibility tree,
   each with a ref, and `BrowserClick` and `BrowserType` act on them: log in,

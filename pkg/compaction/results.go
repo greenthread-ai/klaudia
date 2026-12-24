@@ -1,6 +1,9 @@
 package compaction
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 // ToolResults is Microcompact's view of a conversation: its tool results,
 // oldest first. It lets a product whose messages aren't the Anthropic SDK's
@@ -131,6 +134,31 @@ func MicrocompactResults(r ToolResults, lim Limits, spill Spiller) Result {
 // CharTokens is the estimate EstimateTokens charges text at, about four
 // characters a token, for a product estimating its own messages the same way.
 func CharTokens(s string) int { return charTokens(s) }
+
+// Why CheckSummary refuses a summary.
+var (
+	ErrSummaryTruncated = errors.New("compaction summary was cut off at the output limit")
+	ErrSummaryEmpty     = errors.New("compaction produced no summary")
+)
+
+// CheckSummary says whether a summary may replace the history it was made
+// from. truncated is whether the model stopped at its output cap: stop reason
+// "max_tokens" on the Anthropic API, finish reason "length" on OpenAI's.
+//
+// A cut-off summary is refused, not used with a note: a long session's once
+// ended mid-sentence ("**Goal m") and was accepted as the whole history, and
+// the session asked again for answers it had already been given. On an error,
+// keep the history: an unsummarised history is recoverable, a silently
+// truncated one is not.
+func CheckSummary(summary string, truncated bool) error {
+	if truncated {
+		return ErrSummaryTruncated
+	}
+	if strings.TrimSpace(summary) == "" {
+		return ErrSummaryEmpty
+	}
+	return nil
+}
 
 // The text ReplaceWithSummary wraps a summary in.
 const (

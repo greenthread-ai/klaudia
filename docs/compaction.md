@@ -296,6 +296,11 @@ message, and `CharTokens` the estimate's rate. The thresholds, `Calibration`,
 `SummaryInstruction` and `SummaryEffort` take no messages and are used as they
 are.
 
+`CheckSummary` is the rule that a cut-off or blank summary never replaces a
+history (see Autocompact). The loop applies it, and so should anything making
+its own summary call: on an error keep the history, and do not store the
+partial text.
+
 A product must keep the compacted history and pass it to the next round, as the
 agent loop does. `MinSave` is what batches elisions, and it only batches when
 the earlier placeholders are there to be skipped: compacting the original

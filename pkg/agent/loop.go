@@ -862,7 +862,7 @@ func (l *Loop) compact(ctx context.Context, messages []anthropic.BetaMessagePara
 			n := l.compactFailures.Add(1)
 			if emit != nil {
 				msg := "autocompact failed: " + err.Error() + " — kept the full history"
-				if errors.Is(err, errSummaryTruncated) {
+				if errors.Is(err, compaction.ErrSummaryTruncated) {
 					msg = err.Error() + " — kept the full history instead of a partial summary"
 				}
 				if n >= maxCompactFailures {
@@ -945,9 +945,6 @@ func (l *Loop) autocompact(ctx context.Context, messages []anthropic.BetaMessage
 	return compaction.ReplaceWithSummary(summary), nil
 }
 
-// errSummaryTruncated: the summary hit its output cap and stopped mid-text.
-var errSummaryTruncated = errors.New("compaction summary was cut off at the output limit")
-
 // summarize is the one summary call behind both /compact and autocompact.
 //
 // It used to send a hard-coded max_tokens of 4096 and never look at the stop
@@ -956,8 +953,8 @@ var errSummaryTruncated = errors.New("compaction summary was cut off at the outp
 // whole history. The session carried on from a summary missing everything
 // after the cut, including the user's answers to questions it then asked
 // again. So the cap is the session's own resolved one, and a summary that
-// reached it is refused: an unsummarised history is recoverable, a silently
-// truncated one is not.
+// reached it is refused (compaction.CheckSummary): an unsummarised history is
+// recoverable, a silently truncated one is not.
 // prefix, when known, is the conversation's own system prompt and tools, sent
 // so the summary reads the history from cache; nil sends none, as before.
 //
@@ -994,12 +991,12 @@ func (l *Loop) summarize(ctx context.Context, messages []anthropic.BetaMessagePa
 			messages, dropped = smaller, dropped+n
 			continue
 		}
-		if assistant.StopReason == "max_tokens" {
-			return "", fmt.Errorf("%w (%d tokens)", errSummaryTruncated, maxTokens)
-		}
 		summary := finalAssistantText(assistant)
-		if summary == "" {
-			return "", fmt.Errorf("compaction produced no summary")
+		if err := compaction.CheckSummary(summary, assistant.StopReason == "max_tokens"); err != nil {
+			if errors.Is(err, compaction.ErrSummaryTruncated) {
+				err = fmt.Errorf("%w (%d tokens)", err, maxTokens)
+			}
+			return "", err
 		}
 		if dropped > 0 {
 			summary = fmt.Sprintf("(The oldest %d messages were too long to include in this summary and are not reflected in it.)\n\n%s", dropped, summary)
