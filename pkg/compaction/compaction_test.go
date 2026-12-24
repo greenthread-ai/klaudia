@@ -27,7 +27,7 @@ func TestMicrocompactNoOpWhenSmall(t *testing.T) {
 		userText("hi"),
 		toolResult("t1", "small result"),
 	}
-	out, res := Microcompact(msgs, nil)
+	out, res := Microcompact(msgs, DefaultLimits(), nil)
 	if res.Compacted {
 		t.Error("should not compact small conversations")
 	}
@@ -45,7 +45,7 @@ func TestMicrocompactElidesOldResults(t *testing.T) {
 	}
 
 	before := EstimateTokens(msgs)
-	out, res := Microcompact(msgs, nil)
+	out, res := Microcompact(msgs, DefaultLimits(), nil)
 	if !res.Compacted {
 		t.Fatalf("expected compaction; tokens before=%d", before)
 	}
@@ -70,6 +70,32 @@ func TestComputeThresholds(t *testing.T) {
 	}
 	if th.CompactThreshold != 167000 {
 		t.Errorf("CompactThreshold = %d, want 167000", th.CompactThreshold)
+	}
+}
+
+// The fixed offsets put the compact threshold at -232 in a 32k window, so every
+// turn asked for a summary, whatever was in the conversation.
+func TestSmallWindowsHaveUsableThresholds(t *testing.T) {
+	prev := Thresholds{}
+	for w := 1000; w <= 250_000; w += 100 {
+		th := ComputeThresholds(w)
+		if ShouldAutocompact(0, w) || th.CompactThreshold < w/2 {
+			t.Fatalf("window %d compacts at %d", w, th.CompactThreshold)
+		}
+		if !(th.CompactThreshold < th.BlockingLimit && th.BlockingLimit < th.EffectiveWindow && th.EffectiveWindow < w) {
+			t.Fatalf("window %d: thresholds out of order: %+v", w, th)
+		}
+		if th.CompactThreshold < prev.CompactThreshold || th.BlockingLimit < prev.BlockingLimit || th.EffectiveWindow < prev.EffectiveWindow {
+			t.Fatalf("window %d: a larger window has lower thresholds: %+v after %+v", w, th, prev)
+		}
+		// Eliding is the cheap stage, so it must get its chance first.
+		if lim := LimitsFor(w); lim.Threshold >= th.CompactThreshold {
+			t.Fatalf("window %d elides at %d, after summarising at %d", w, lim.Threshold, th.CompactThreshold)
+		}
+		if w >= 66_000 && th.CompactThreshold != w-MaxReservedTokens-CompactBufferTokens {
+			t.Fatalf("window %d: threshold moved to %d", w, th.CompactThreshold)
+		}
+		prev = th
 	}
 }
 

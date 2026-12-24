@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -95,6 +96,30 @@ func TestOverflowRecoversWhenSummaryRequestAlsoOverflows(t *testing.T) {
 	}
 	if !strings.Contains(summary, "oldest") {
 		t.Errorf("summary %q does not say part of the conversation was left out", summary)
+	}
+}
+
+// In a 64k window the summary used to come first: it triggers at about 32k
+// tokens, and eliding old tool results waited for 40k of them. Eliding loses
+// less (each result stays readable from its spill file), so it goes first.
+func TestSmallWindowElidesBeforeSummarising(t *testing.T) {
+	var history []anthropic.BetaMessageParam
+	for i := 0; i < 7; i++ { // 5k tokens each: 35k, past the summary threshold
+		id := fmt.Sprintf("t%d", i)
+		history = append(history,
+			anthropic.BetaMessageParam{Role: anthropic.BetaMessageParamRoleAssistant,
+				Content: []anthropic.BetaContentBlockParamUnion{anthropic.NewBetaToolUseBlock(id, map[string]any{}, "Read")}},
+			anthropic.NewBetaUserMessage(anthropic.NewBetaToolResultBlock(id, strings.Repeat("x", 20000), false)))
+	}
+	provider := &failingSummaryProvider{}
+	var calib compaction.Calibration
+	out := New(provider, tools.NewRegistry()).compact(context.Background(), history,
+		Options{ContextWindow: 65536}, 8192, nil, &calib, requestPrefix{}, false)
+	if provider.summaries != 0 {
+		t.Errorf("asked for %d summaries; eliding was enough", provider.summaries)
+	}
+	if before, after := compaction.EstimateTokens(history), compaction.EstimateTokens(out); after > before/2 {
+		t.Errorf("history went from %d to %d tokens; the 4 oldest results should be elided", before, after)
 	}
 }
 

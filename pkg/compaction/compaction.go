@@ -145,103 +145,65 @@ type Result struct {
 }
 
 // Microcompact elides the content of tool results older than the most recent
-// KeepLastNResults, but only when tool-result tokens exceed the threshold and
-// the savings clear MinTokensToSave. It never calls the model. The returned
-// slice is a new slice; inputs are not mutated.
+// lim.KeepLast, but only when tool-result tokens exceed lim.Threshold and the
+// savings clear lim.MinSave (LimitsFor sizes them to the model's window). It
+// never calls the model. The returned slice is a new slice; inputs are not
+// mutated.
 //
 // spill, when non-nil, receives each elided result's full text and returns a
 // path named in the placeholder, so an elision is recoverable rather than a
 // deletion. See Spiller.
-func Microcompact(messages []anthropic.BetaMessageParam, spill Spiller) ([]anthropic.BetaMessageParam, Result) {
-	// Locate every tool_result block as (msgIdx, blockIdx).
-	type loc struct{ m, b int }
-	var locs []loc
-	totalToolTokens := 0
+func Microcompact(messages []anthropic.BetaMessageParam, lim Limits, spill Spiller) ([]anthropic.BetaMessageParam, Result) {
+	r := &sdkResults{in: messages}
 	for mi, m := range messages {
 		for bi, blk := range m.Content {
 			if blk.OfToolResult != nil {
-				locs = append(locs, loc{mi, bi})
-				totalToolTokens += toolResultTokens(blk.OfToolResult)
+				r.locs = append(r.locs, [2]int{mi, bi})
 			}
 		}
 	}
+	res := MicrocompactResults(r, lim, spill)
+	if r.out == nil {
+		return messages, res
+	}
+	return r.out, res
+}
 
-	if totalToolTokens <= ToolResultTokenThreshold || len(locs) <= KeepLastNResults {
-		return messages, Result{}
-	}
+// sdkResults is ToolResults over the SDK's message list. Replace copies the
+// list, and each message it touches, the first time: the input is never
+// changed.
+type sdkResults struct {
+	in, out []anthropic.BetaMessageParam
+	locs    [][2]int // tool_result blocks, as (message, block)
+	touched map[int]bool
+}
 
-	// Candidates to elide: all but the last KeepLastNResults, minus anything a
-	// previous pass already elided.
-	//
-	// Skipping those is load-bearing. Without it every turn re-elided every
-	// earlier placeholder: spilled it to a fresh file, wrapped it in another
-	// placeholder, and reported the lot as new. While the placeholder was one
-	// fixed string that was a no-op the savings floor refused; once it carried
-	// a preview and a path it was not. Measured in a long goal session: ~1,200
-	// files written per turn, 15,728 of 20,200 spill files holding nothing but
-	// an earlier placeholder, and each original reachable only by one hop per
-	// turn since it was elided — i.e. lost.
-	var elide []loc
-	for _, l := range locs[:len(locs)-KeepLastNResults] {
-		if !isElided(messages[l.m].Content[l.b].OfToolResult) {
-			elide = append(elide, l)
-		}
-	}
-	if len(elide) == 0 {
-		return messages, Result{}
-	}
+func (r *sdkResults) Len() int { return len(r.locs) }
 
-	// Two passes, because spilling has a side effect on disk and the floor
-	// below can still say no. compact() runs at the top of every turn, so a
-	// single pass that spilled first would write a fresh set of files every
-	// turn a conversation sat just under MinTokensToSave. Pass one prices each
-	// placeholder with a path-sized allowance: pricing it with no path at all
-	// understated every placeholder by its path, which on its own was enough
-	// to clear the floor once a session had ~1,200 elisions.
-	content := make([]string, len(elide))
-	saved := 0
-	for i, l := range elide {
-		tr := messages[l.m].Content[l.b].OfToolResult
-		content[i] = toolResultText(tr)
-		saved += toolResultTokens(tr) - charTokens(elidedPlaceholder(content[i], spillPathAllowance))
-	}
-	if saved < MinTokensToSave {
-		return messages, Result{}
-	}
+func (r *sdkResults) block(i int) *anthropic.BetaToolResultBlockParam {
+	l := r.locs[i]
+	return r.in[l[0]].Content[l[1]].OfToolResult
+}
 
-	// Pass two: committed now, so spill and build the real placeholders. The
-	// saving is recomputed rather than adjusted, because each path has its own
-	// length and the reported figure feeds a user-visible message.
-	replacement := make([]string, len(elide))
-	saved = 0
-	for i, l := range elide {
-		path := ""
-		if spill != nil && content[i] != "" {
-			if p, ok := spill(content[i]); ok {
-				path = p
-			}
-		}
-		replacement[i] = elidedPlaceholder(content[i], path)
-		saved += toolResultTokens(messages[l.m].Content[l.b].OfToolResult) - charTokens(replacement[i])
-	}
+func (r *sdkResults) Text(i int) string { return toolResultText(r.block(i)) }
 
-	// Apply: deep-copy the affected messages and replace elided blocks.
-	out := make([]anthropic.BetaMessageParam, len(messages))
-	copy(out, messages)
-	touched := map[int]bool{}
-	for i, l := range elide {
-		if !touched[l.m] {
-			nc := make([]anthropic.BetaContentBlockParamUnion, len(messages[l.m].Content))
-			copy(nc, messages[l.m].Content)
-			out[l.m].Content = nc
-			touched[l.m] = true
-		}
-		orig := out[l.m].Content[l.b].OfToolResult
-		isErr := orig.IsError.Or(false)
-		out[l.m].Content[l.b] = anthropic.NewBetaToolResultBlock(orig.ToolUseID, replacement[i], isErr)
-	}
+func (r *sdkResults) Tokens(i int) int { return toolResultTokens(r.block(i)) }
 
-	return out, Result{Compacted: true, TokensSaved: saved, ElidedCount: len(elide)}
+func (r *sdkResults) Replace(i int, text string) {
+	if r.out == nil {
+		r.out = make([]anthropic.BetaMessageParam, len(r.in))
+		copy(r.out, r.in)
+		r.touched = map[int]bool{}
+	}
+	l := r.locs[i]
+	if !r.touched[l[0]] {
+		nc := make([]anthropic.BetaContentBlockParamUnion, len(r.in[l[0]].Content))
+		copy(nc, r.in[l[0]].Content)
+		r.out[l[0]].Content = nc
+		r.touched[l[0]] = true
+	}
+	orig := r.block(i)
+	r.out[l[0]].Content[l[1]] = anthropic.NewBetaToolResultBlock(orig.ToolUseID, text, orig.IsError.Or(false))
 }
 
 // spillPathAllowance stands in for a spill path when pricing a placeholder
@@ -251,12 +213,6 @@ var spillPathAllowance = strings.Repeat("x", 80)
 
 // elidedMarker opens every placeholder elidedPlaceholder builds, old and new.
 const elidedMarker = "[Old tool result elided to save context"
-
-// isElided reports whether a tool result is already a microcompact
-// placeholder.
-func isElided(tr *anthropic.BetaToolResultBlockParam) bool {
-	return strings.HasPrefix(toolResultText(tr), elidedMarker)
-}
 
 // toolResultText concatenates the text blocks of a tool result. Images carry
 // no text and are not recoverable through a spill file, so they are skipped.
@@ -277,20 +233,22 @@ type Thresholds struct {
 	BlockingLimit    int // hard stop
 }
 
-// ComputeThresholds mirrors calculateTokenThresholds (05-app-core.js:117395).
+// ComputeThresholds mirrors calculateTokenThresholds (05-app-core.js:117395),
+// with floors for small windows. The offsets are fixed sizes chosen for 200k;
+// taken from a window under about 33k they left a compact threshold below
+// zero, so every turn asked for a summary, an empty conversation included.
+// Compaction now never triggers below half the window. The floors take over
+// at 66k (compact), 60k (effective) and 57.5k (blocking); from 66k up the
+// figures are what they always were.
 func ComputeThresholds(contextWindow int) Thresholds {
 	if contextWindow <= 0 {
 		contextWindow = DefaultContextWindow
 	}
-	reserve := MaxReservedTokens
-	if contextWindow < reserve {
-		reserve = contextWindow / 2
-	}
-	eff := contextWindow - reserve
+	eff := contextWindow - MaxReservedTokens
 	return Thresholds{
-		EffectiveWindow:  eff,
-		CompactThreshold: eff - CompactBufferTokens,
-		BlockingLimit:    eff - BlockingLimitOffset,
+		EffectiveWindow:  max(eff, contextWindow*2/3),
+		CompactThreshold: max(eff-CompactBufferTokens, contextWindow/2),
+		BlockingLimit:    max(eff-BlockingLimitOffset, contextWindow*3/5),
 	}
 }
 

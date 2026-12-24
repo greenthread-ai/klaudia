@@ -24,7 +24,7 @@ func TestElidedResultsNameTheirSpillFile(t *testing.T) {
 		return "/tmp/elided-" + string(rune('a'+len(spilled)-1)) + ".log", true
 	}
 
-	out, res := Microcompact(msgs, spill)
+	out, res := Microcompact(msgs, DefaultLimits(), spill)
 	if !res.Compacted {
 		t.Fatal("expected compaction")
 	}
@@ -54,7 +54,7 @@ func TestElidedPlaceholderKeepsAnIdentifyingPreview(t *testing.T) {
 		msgs = append(msgs, toolResult("t", body))
 	}
 
-	out, res := Microcompact(msgs, nil)
+	out, res := Microcompact(msgs, DefaultLimits(), nil)
 	if !res.Compacted {
 		t.Fatal("expected compaction")
 	}
@@ -78,7 +78,7 @@ func TestElisionWorksWithoutASpiller(t *testing.T) {
 		msgs = append(msgs, toolResult("t", big))
 	}
 
-	out, res := Microcompact(msgs, nil)
+	out, res := Microcompact(msgs, DefaultLimits(), nil)
 	if !res.Compacted {
 		t.Fatal("expected compaction")
 	}
@@ -98,7 +98,7 @@ func TestSavingsAccountForTheLargerPlaceholder(t *testing.T) {
 		msgs = append(msgs, toolResult("t", big))
 	}
 
-	out, res := Microcompact(msgs, func(string) (string, bool) {
+	out, res := Microcompact(msgs, DefaultLimits(), func(string) (string, bool) {
 		return "/tmp/a-very-long-spill-path-that-costs-real-tokens.log", true
 	})
 	if !res.Compacted {
@@ -167,7 +167,7 @@ func TestMicrocompactLeavesItsOwnPlaceholdersAlone(t *testing.T) {
 			}
 
 			spilled := 0
-			out, res := Microcompact(msgs, func(string) (string, bool) { spilled++; return spillPath(spilled), true })
+			out, res := Microcompact(msgs, DefaultLimits(), func(string) (string, bool) { spilled++; return spillPath(spilled), true })
 
 			if res.ElidedCount != tc.wantElided {
 				t.Errorf("elided %d, want %d", res.ElidedCount, tc.wantElided)

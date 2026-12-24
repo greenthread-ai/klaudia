@@ -67,8 +67,8 @@ func TestSummaryIsSizedFromTheSessionAndRefusedWhenCutOff(t *testing.T) {
 				}
 				return
 			}
-			if !errors.Is(err, errSummaryTruncated) {
-				t.Fatalf("Compact err = %v, want errSummaryTruncated — a partial summary was accepted", err)
+			if !errors.Is(err, compaction.ErrSummaryTruncated) {
+				t.Fatalf("Compact err = %v, want ErrSummaryTruncated — a partial summary was accepted", err)
 			}
 		})
 

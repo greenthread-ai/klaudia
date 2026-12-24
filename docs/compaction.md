@@ -101,6 +101,12 @@ Drops the content of tool results older than the most recent few when they
 dominate the context, replacing each with a short placeholder. It only acts when
 the saving is worthwhile, so it's cheap and rarely disruptive.
 
+The three limits are for a 200k window, and are scaled down in proportion for a
+smaller one (`LimitsFor`): a 64k model elides past about 13k tokens of tool
+results. Unscaled, it would summarise at 32k and only elide at 40k, so the
+stage that loses more always ran first. From 200k up, or when the window is
+unknown, they are as listed.
+
 | Constant | Value | Purpose |
 | --- | --- | --- |
 | `KeepLastNResults` | 3 | Recent tool results left untouched |
@@ -130,8 +136,9 @@ on-disk spill the per-result cap uses. A nil `Spiller` is valid and the
 placeholder then promises no file.
 
 `Microcompact` therefore runs two passes. `compact()` is called at the top of
-every turn, so the first pass prices the placeholders *without* paths and
-checks `MinTokensToSave`, letting the floor reject the pass before anything is
+every turn, so the first pass prices the placeholders with a path-sized
+allowance (`spillPathAllowance`; pricing them with no path let a very long
+session clear the floor with nothing to save) and checks `MinTokensToSave`, letting the floor reject the pass before anything is
 written — a single pass would write a fresh set of spill files on every turn a
 conversation spent sitting just under that floor. The second pass spills and
 recomputes the exact saving with the real paths in place.
@@ -144,11 +151,15 @@ the model to summarize the conversation and replaces the history with that
 summary. Thresholds (`ComputeThresholds`):
 
 ```
-reserve          = min(20000, contextWindow)         // halved for tiny windows
-effectiveWindow  = contextWindow - reserve
-compactThreshold = effectiveWindow - 13000           // autocompact triggers above this
-blockingLimit    = effectiveWindow - 3000            // hard ceiling
+room             = contextWindow - 20000
+effectiveWindow  = max(room, 2/3 of contextWindow)
+compactThreshold = max(room - 13000, 1/2 of contextWindow)  // autocompact triggers above this
+blockingLimit    = max(room - 3000, 3/5 of contextWindow)   // hard ceiling
 ```
+
+The floors are for small windows and change nothing from 66k up. Without them
+the fixed offsets put a 32k window's threshold at -232, and every turn asked
+for a summary.
 
 `DefaultContextWindow` (200000) is assumed when the model's window is unknown.
 That assumption is the expensive one on a large model: a 1M-context model whose
@@ -271,3 +282,27 @@ an extra field: a build that predates it would read that as "everything above
 is gone" and drop the kept messages, where an unknown subtype is skipped and
 the session resumes in full. It writes no `.summary.md`, which is the fallback
 for a summary of the whole conversation.
+
+## Other products
+
+`pkg/compaction` is imported by products whose messages aren't the Anthropic
+SDK's (Assist's chats are OpenAI-shaped). They get the same microcompact rules
+through `MicrocompactResults`, over a `ToolResults` view of their own messages
+(count, text, tokens, replace); `Microcompact` is that over the SDK's list.
+Both take `Limits`, and Klaudia uses `LimitsFor(window)` like everyone else.
+`SummaryText` is the
+wrapped summary `ReplaceWithSummary` carries, for a product building its own
+message, and `CharTokens` the estimate's rate. The thresholds, `Calibration`,
+`SummaryInstruction` and `SummaryEffort` take no messages and are used as they
+are.
+
+`CheckSummary` is the rule that a cut-off or blank summary never replaces a
+history (see Autocompact). The loop applies it, and so should anything making
+its own summary call: on an error keep the history, and do not store the
+partial text.
+
+A product must keep the compacted history and pass it to the next round, as the
+agent loop does. `MinSave` is what batches elisions, and it only batches when
+the earlier placeholders are there to be skipped: compacting the original
+history afresh each round moves the elision point with every new result, and
+the prompt cache is lost from that point each time.
