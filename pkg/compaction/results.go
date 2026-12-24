@@ -104,7 +104,7 @@ func MicrocompactResults(r ToolResults, lim Limits, spill Spiller) Result {
 	saved := 0
 	for k, i := range elide {
 		content[k] = r.Text(i)
-		saved += r.Tokens(i) - charTokens(elidedPlaceholder(content[k], spillPathAllowance))
+		saved += r.Tokens(i) - CharTokens(elidedPlaceholder(content[k], spillPathAllowance))
 	}
 	if saved < lim.MinSave {
 		return Result{}
@@ -123,17 +123,13 @@ func MicrocompactResults(r ToolResults, lim Limits, spill Spiller) Result {
 			}
 		}
 		replacement[k] = elidedPlaceholder(content[k], path)
-		saved += r.Tokens(i) - charTokens(replacement[k])
+		saved += r.Tokens(i) - CharTokens(replacement[k])
 	}
 	for k, i := range elide {
 		r.Replace(i, replacement[k])
 	}
 	return Result{Compacted: true, TokensSaved: saved, ElidedCount: len(elide)}
 }
-
-// CharTokens is the estimate EstimateTokens charges text at, about four
-// characters a token, for a product estimating its own messages the same way.
-func CharTokens(s string) int { return charTokens(s) }
 
 // Why CheckSummary refuses a summary.
 var (

@@ -108,16 +108,16 @@ func EstimateTokens(messages []anthropic.BetaMessageParam) int {
 func blockTokens(b anthropic.BetaContentBlockParamUnion) int {
 	switch {
 	case b.OfText != nil:
-		return charTokens(b.OfText.Text)
+		return CharTokens(b.OfText.Text)
 	case b.OfToolUse != nil:
 		// Rough: the serialized input.
-		return charTokens(b.OfToolUse.Name) + 50
+		return CharTokens(b.OfToolUse.Name) + 50
 	case b.OfToolResult != nil:
 		return toolResultTokens(b.OfToolResult)
 	case b.OfImage != nil, b.OfDocument != nil:
 		return EstimatedTokensPerImage
 	case b.OfThinking != nil:
-		return charTokens(b.OfThinking.Thinking)
+		return CharTokens(b.OfThinking.Thinking)
 	default:
 		return 0
 	}
@@ -127,7 +127,7 @@ func toolResultTokens(tr *anthropic.BetaToolResultBlockParam) int {
 	n := 0
 	for _, c := range tr.Content {
 		if c.OfText != nil {
-			n += charTokens(c.OfText.Text)
+			n += CharTokens(c.OfText.Text)
 		} else {
 			n += EstimatedTokensPerImage
 		}
@@ -135,7 +135,10 @@ func toolResultTokens(tr *anthropic.BetaToolResultBlockParam) int {
 	return n
 }
 
-func charTokens(s string) int { return (len(s) + 3) / 4 }
+// CharTokens is the estimate EstimateTokens charges text at, about four
+// characters a token. Exported for a product estimating its own messages the
+// same way.
+func CharTokens(s string) int { return (len(s) + 3) / 4 }
 
 // Result reports what a microcompact pass did.
 type Result struct {

@@ -11,7 +11,7 @@ type plain []string
 
 func (p plain) Len() int                   { return len(p) }
 func (p plain) Text(i int) string          { return p[i] }
-func (p plain) Tokens(i int) int           { return charTokens(p[i]) }
+func (p plain) Tokens(i int) int           { return CharTokens(p[i]) }
 func (p plain) Replace(i int, text string) { p[i] = text }
 
 func TestMicrocompactResultsKeepsTheNewestAndElidesTheRest(t *testing.T) {
