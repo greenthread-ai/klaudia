@@ -271,3 +271,18 @@ an extra field: a build that predates it would read that as "everything above
 is gone" and drop the kept messages, where an unknown subtype is skipped and
 the session resumes in full. It writes no `.summary.md`, which is the fallback
 for a summary of the whole conversation.
+
+## Other products
+
+`pkg/compaction` is imported by products whose messages aren't the Anthropic
+SDK's (Assist's chats are OpenAI-shaped). They get the same microcompact rules
+through `MicrocompactResults`, over a `ToolResults` view of their own messages
+(count, text, tokens, replace); `Microcompact` is that over the SDK's list,
+unchanged. `LimitsFor(window)` scales the thresholds down for a window smaller
+than `DefaultContextWindow`, in proportion, since 40k tokens of results is most
+of a 64k window; Klaudia itself keeps `DefaultLimits`. `SummaryText` is the
+wrapped summary `ReplaceWithSummary` carries, for a product building its own
+message, and `CharTokens` the estimate's rate. The thresholds, `Calibration`,
+`SummaryInstruction` and `SummaryEffort` take no messages and are used as they
+are.
+

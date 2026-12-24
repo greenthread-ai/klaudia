@@ -1,8 +1,6 @@
 package compaction
 
 import (
-	"strings"
-
 	"github.com/anthropics/anthropic-sdk-go"
 
 	"github.com/greenthread-ai/klaudia/pkg/api"
@@ -63,9 +61,5 @@ func SummaryEffort(session api.Effort) api.Effort {
 // summary stopped: a summary ending "**Goal m" followed by a prompt "alright…"
 // reached the model as "**Goal malright…".
 func ReplaceWithSummary(summary string) []anthropic.BetaMessageParam {
-	const preamble = "[Conversation compacted to save context. Summary of the prior conversation follows.]\n\n"
-	const closing = "\n\n[End of summary. The conversation continues below.]"
-	return []anthropic.BetaMessageParam{
-		anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(preamble + strings.TrimSpace(summary) + closing)),
-	}
+	return []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock(SummaryText(summary)))}
 }
