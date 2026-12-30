@@ -5,6 +5,13 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Security
+- **OpenTelemetry v1.48.0.** Fixes three moderate advisories in the trace
+  exporter (GHSA-49pp-h3pg-v763, GHSA-fjhj-hvgg-j937, GHSA-g3pw-h497-xqr9):
+  lost spans, a retry that could wait forever, and a malformed header value
+  printed in an error. Only sessions with an `OTEL_EXPORTER_OTLP_*` endpoint
+  set load the exporter.
+
 ## v0.10.1 — 2026-12-30
 
 ### Security
