@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.10.0 — 2026-12-30
+
 ### Added
 - **Compaction for other products.** `pkg/compaction` gains a format-neutral
   microcompact, `MicrocompactResults` over a `ToolResults` view, so a product
