@@ -286,3 +286,8 @@ running on the Anthropic provider (`pkg/agent/webtools.go`). The local
 Browser tools are offered alongside them on every provider, not deferred:
 driving a real local Chrome is its own capability, and choosing between it and
 the server tools is the model's call (`deferTool` in `internal/cli/root.go`).
+
+A `web_search` result's text is encrypted, and only replays under the
+organisation that ran the search. After a change of account the API refuses the
+whole request, so the loop replaces the old results with their titles and links
+and records it (`pkg/agent/searchreplay.go`; `search_dropped` in the transcript).

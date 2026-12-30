@@ -120,6 +120,17 @@ func (t *Transcript) RecordThinkingDropped(note string, signatures []string) err
 	return t.recordSystem(Entry{Subtype: SubtypeThinkingDropped, Content: note, Dropped: keys})
 }
 
+// RecordSearchDropped notes that the loop replaced web-search results the API
+// could no longer read, with the notice that was shown and a key for each
+// result and citation, so a resume replaces them too.
+func (t *Transcript) RecordSearchDropped(note string, refs []string) error {
+	var keys []string
+	for _, r := range refs {
+		keys = append(keys, ThinkingKey(r))
+	}
+	return t.recordSystem(Entry{Subtype: SubtypeSearchDropped, Content: note, Dropped: keys})
+}
+
 // recordSystem appends a system line, chained like any other.
 func (t *Transcript) recordSystem(e Entry) error {
 	id := uuid.NewString()

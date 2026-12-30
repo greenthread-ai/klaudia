@@ -265,3 +265,35 @@ func texts(msgs []anthropic.BetaMessageParam) []string {
 	}
 	return out
 }
+
+// Search results the live loop replaced are replaced again on resume, so the
+// 400 that prompted it is not earned a second time; one run since stays.
+func TestResumeReplacesRecordedSearches(t *testing.T) {
+	t.Setenv("KLAUDIA_CONFIG_DIR", t.TempDir())
+	cwd, id := t.TempDir(), "11111111-2222-3333-4444-555555555555"
+	tr, err := session.NewTranscript(session.Meta{SessionID: id, CWD: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	search := func(ref string) json.RawMessage {
+		return json.RawMessage(`{"role":"assistant","content":[
+			{"type":"server_tool_use","id":"` + ref + `","name":"web_search","input":{"query":"q"}},
+			{"type":"web_search_tool_result","tool_use_id":"` + ref + `","content":[
+				{"type":"web_search_result","title":"T","url":"https://e.com","encrypted_content":"enc-` + ref + `"}]}]}`)
+	}
+	_ = tr.RecordCompaction("S")
+	_ = tr.Record("assistant", search("old"))
+	_ = tr.Record("user", json.RawMessage(`{"role":"user","content":"next"}`))
+	_ = multiRecorder{tr}.RecordSearchDropped("replaced", []string{"old"})
+	_ = tr.Record("assistant", search("new"))
+	_ = tr.Close()
+
+	msgs, ok, err := resumeFromSummary(cwd, id)
+	if err != nil || !ok {
+		t.Fatalf("resume: ok=%v err=%v", ok, err)
+	}
+	raw, _ := json.Marshal(msgs)
+	if strings.Contains(string(raw), "enc-old") || !strings.Contains(string(raw), "enc-new") {
+		t.Errorf("want only the newer search still encrypted: %s", raw)
+	}
+}

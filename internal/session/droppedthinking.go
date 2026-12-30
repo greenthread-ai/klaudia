@@ -32,19 +32,30 @@ func ThinkingKey(signature string) string {
 // Lines are decoded only when they name the subtype, so the extra pass costs
 // a byte search over the file.
 func DroppedThinking(path string) (map[string]bool, error) {
+	return droppedKeys(path, SubtypeThinkingDropped)
+}
+
+// DroppedSearches returns the key (ThinkingKey) of every web-search result and
+// citation the transcript at path records as replaced in the live history.
+func DroppedSearches(path string) (map[string]bool, error) {
+	return droppedKeys(path, SubtypeSearchDropped)
+}
+
+// droppedKeys collects Dropped from every system line of the given subtype.
+func droppedKeys(path, subtype string) (map[string]bool, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	marker := []byte(`"` + SubtypeThinkingDropped + `"`)
+	marker := []byte(`"` + subtype + `"`)
 	var keys map[string]bool
 	err = eachLine(f, func(line []byte) bool {
 		if !bytes.Contains(line, marker) {
 			return true
 		}
 		var e Entry
-		if json.Unmarshal(line, &e) != nil || e.Type != "system" || e.Subtype != SubtypeThinkingDropped {
+		if json.Unmarshal(line, &e) != nil || e.Type != "system" || e.Subtype != subtype {
 			return true
 		}
 		for _, k := range e.Dropped {

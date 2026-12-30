@@ -89,7 +89,11 @@ func resumeFromSummary(cwd, sessionID string) ([]anthropic.BetaMessageParam, boo
 // says why every reader that resumes a conversation needs this). A transcript
 // whose drop lines cannot be read resumes as it is: the API drops the blocks
 // again, once, which is the failure being avoided rather than a worse one.
+// Web-search results the loop replaced (session.DroppedSearches) likewise.
 func withoutRecordedDrops(path string, msgs []anthropic.BetaMessageParam) []anthropic.BetaMessageParam {
+	if refs, err := session.DroppedSearches(path); err == nil && len(refs) > 0 {
+		msgs = agent.WithoutSearchResultsWhere(msgs, func(ref string) bool { return refs[session.ThinkingKey(ref)] })
+	}
 	keys, err := session.DroppedThinking(path)
 	if err != nil || len(keys) == 0 {
 		return msgs

@@ -74,6 +74,19 @@ func (m multiRecorder) RecordThinkingDropped(note string, signatures []string) e
 	return first
 }
 
+// RecordSearchDropped forwards like RecordCompaction, for the same reason.
+func (m multiRecorder) RecordSearchDropped(note string, refs []string) error {
+	var first error
+	for _, r := range m {
+		if sr, ok := r.(agent.SearchDropRecorder); ok {
+			if err := sr.RecordSearchDropped(note, refs); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
 func (m multiRecorder) Record(role string, message json.RawMessage) error {
 	var first error
 	for _, r := range m {

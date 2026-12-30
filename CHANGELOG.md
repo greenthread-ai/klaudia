@@ -46,6 +46,14 @@ port mirrors (see `internal/version`).
   newer sessions have taken its place. A session whose transcript could not
   be opened prints nothing, instead of claiming a save that did not happen.
 
+### Fixed
+- **A session survives a change of account.** Web-search results are encrypted
+  for the organisation that ran the search, so after logging in under another
+  one, resuming a session that held a search failed on every message with
+  "Invalid `encrypted_content` in `search_result` block". Klaudia now replaces
+  those results with their titles and links, says so once, and carries on. The
+  change is recorded in the transcript, so later resumes start clean.
+
 ## v0.9.0 — 2026-12-02
 
 ### Added

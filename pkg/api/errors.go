@@ -540,6 +540,27 @@ func IsImmutableThinking(err error) bool {
 		(strings.Contains(d, "thinking") || strings.Contains(d, "redacted_thinking"))
 }
 
+// IsUnreadableSearchResult reports whether err is the API refusing a web-search
+// result (or a citation of one) it cannot decrypt:
+//
+//	messages.269.content.0: Invalid `encrypted_content` in `search_result` block
+//
+// Seen after a login moved to another organisation. The block is as the API
+// wrote it, so there is nothing to repair: the agent loop replaces it with its
+// titles and links.
+func IsUnreadableSearchResult(err error) bool {
+	if err == nil {
+		return false
+	}
+	if status, ok := apiStatus(err); ok && status != 400 {
+		return false
+	}
+	d := strings.ToLower(errDetail(err))
+	return strings.Contains(d, "invalid") &&
+		(strings.Contains(d, "encrypted_index") ||
+			strings.Contains(d, "encrypted_content") && strings.Contains(d, "search_result"))
+}
+
 func (h Hints) credentialsNote() string {
 	if h.Credentials == "" {
 		return ""

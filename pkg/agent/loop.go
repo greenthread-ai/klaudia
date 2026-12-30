@@ -134,6 +134,14 @@ type ThinkingDropRecorder interface {
 	RecordThinkingDropped(note string, signatures []string) error
 }
 
+// SearchDropRecorder is a Recorder that can also note the web-search results
+// the loop replaced because the API could no longer read them (searchreplay.go).
+// Optional, like ThinkingDropRecorder, and for the same reason a resume needs
+// refs: it has to make the same edit to the history it rebuilds.
+type SearchDropRecorder interface {
+	RecordSearchDropped(note string, refs []string) error
+}
+
 // Options configures a single Run.
 type Options struct {
 	Prompt    string
@@ -434,6 +442,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	overflowRecovered := false
 	thinkingRecovered := false
 	bindingRecovered := false // preserved-thinking 400 recovered once (stripThinking)
+	searchRecovered := false  // undecryptable search results replaced once (WithoutSearchResultsWhere)
 	imagesRecovered := false  // many-image 400 recovered once (fitImagesForRequest)
 	imageSideLimit := imagefit.MaxSide
 	maxTokensLowered := false
@@ -556,6 +565,22 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 				messages = fitted
 				if emit != nil {
 					emit(Event{Type: EventNotice, Content: imageFitNote(scaled, omitted, imageSideLimit)})
+				}
+				continue
+			}
+		}
+		if err != nil && api.IsUnreadableSearchResult(err) && !searchRecovered {
+			// The history holds searches run under another organisation. The
+			// refusal names one block at a time, so replace them all.
+			searchRecovered = true
+			if refs := searchResultRefs(messages); len(refs) > 0 {
+				messages = WithoutSearchResultsWhere(messages, func(string) bool { return true })
+				const note = "earlier web search results can't be read by the account you're logged in with now — continuing with their titles and links only"
+				if r, ok := opts.Recorder.(SearchDropRecorder); ok {
+					_ = r.RecordSearchDropped(note, refs)
+				}
+				if emit != nil {
+					emit(Event{Type: EventNotice, Content: note})
 				}
 				continue
 			}

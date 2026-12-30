@@ -173,7 +173,8 @@ type Entry struct {
 	// were ("partial_compact" only).
 	Kept int `json:"kept,omitempty"`
 	// Dropped holds a ThinkingKey for each thinking block the loop removed
-	// from its history ("thinking_dropped" only); see DroppedThinking.
+	// from its history ("thinking_dropped"; see DroppedThinking), or for each
+	// search result and citation it replaced ("search_dropped").
 	Dropped []string `json:"dropped,omitempty"`
 }
 
@@ -186,6 +187,11 @@ const SubtypeCompactBoundary = "compact_boundary"
 // loop then removed from its history. Read and ReadForResume skip it; resume
 // applies it through DroppedThinking.
 const SubtypeThinkingDropped = "thinking_dropped"
+
+// SubtypeSearchDropped is the same record for web-search results the loop
+// replaced with their titles and links, because the API could no longer read
+// them. Resume applies it through DroppedSearches.
+const SubtypeSearchDropped = "search_dropped"
 
 // SubtypePartialCompact marks a "summarise up to here": Content is a summary
 // that replaced every entry above the last Kept ones, which stay verbatim.
