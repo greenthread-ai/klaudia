@@ -5,6 +5,12 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Security
+- **Go 1.26.12 and `golang.org/x/net` v0.64.0.** Clears the published advisories
+  Klaudia's code can reach, most of them ways for a peer to burn CPU or memory
+  over HTTP (GO-2026-7051, -7052, -7037, -7039, -7049, -6859). Building from
+  source now asks for the patched toolchain.
+
 ## v0.10.0 — 2026-12-30
 
 ### Added
