@@ -73,9 +73,9 @@ func AnnouncedDirs(history []anthropic.BetaMessageParam) []string {
 
 // IsContextNote reports whether text is a block the loop added to a user
 // message to tell the model about its setting (the permission mode, extra
-// directories, a step list gone stale) rather than something the user wrote.
+// directories, a step list gone stale, a turn limit reached) rather than something the user wrote.
 func IsContextNote(text string) bool {
 	text = strings.TrimSpace(text)
 	return strings.HasPrefix(text, dirsHeader) || strings.HasPrefix(text, "# Permission mode: ") ||
-		strings.HasPrefix(text, planNudgeHeader)
+		strings.HasPrefix(text, planNudgeHeader) || strings.HasPrefix(text, outOfTurnsHeader)
 }

@@ -30,6 +30,12 @@ port mirrors (see `internal/version`).
   jobs are listed under it.
 - **OpenAI-compatible: errors sent inside a stream are reported**, so a context
   overflow there leads to compaction, and failed tool calls are marked as failed.
+- **OpenAI-compatible: images from tools go in a user message.** Chat
+  Completions takes only text in a tool message. Images attached to a user
+  message were dropped, and are now sent.
+- **A sub-agent that runs out of turns still reports.** It gets one more reply
+  to say what it found; it used to be cut off, often with nothing to show. Its
+  usage also says how much input was read from cache.
 - **Tool messages a model can act on.** Glob takes an absolute pattern and says
   when a directory does not exist; Edit gives the lines that nearly or
   repeatedly match; Read gives the file's length when the offset is past it;

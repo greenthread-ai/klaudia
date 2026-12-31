@@ -63,6 +63,14 @@ The banner mentions `/swarm` in a git project of 300 or more tracked files, at
 most three times per machine, and not where it has already been used. The file
 count is a guess at where a sub-agent costs less than reading things directly.
 
+## Running out of turns
+
+A sub-agent stops at 50 turns (`--max-turns` when that is set). It then gets one
+more request to write its report, and no tool it asks for there is run.
+**Measured** before this: one part of a live swarm spent 50 turns and 1.43M
+input tokens and returned nothing, because it was cut off straight after a
+batch of tools. The usage on each result now says how much was read from cache.
+
 ## No approval prompts
 
 Sub-agents are given `hostgate.HeadlessApprover`, which answers by itself, so
