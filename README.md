@@ -681,7 +681,7 @@ Create a commented starter config with `klaudia --create-config=global` for
 
 `--model haiku|sonnet|opus` (or a full model ID) overrides per-run. The
 OpenAI-compatible provider translates the Anthropic message shape to Chat
-Completions (including image tool-results → `image_url`).
+Completions (a tool's images follow its result in a user message, as `image_url`).
 
 `~/.klaudia/config.toml` is the user default; a project `./.klaudia/config.toml`
 overlays it (project wins). Settings merge per field.

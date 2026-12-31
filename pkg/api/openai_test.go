@@ -113,15 +113,46 @@ func TestTranslateToolResultImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	parts, ok := req.Messages[1].Content.([]oaContentPart)
-	if !ok {
-		t.Fatalf("tool result content type = %T, want []oaContentPart", req.Messages[1].Content)
+	// Text only in the tool message; the image in a user message after it.
+	if tool := req.Messages[1]; tool.Role != "tool" || tool.Content != "[image: /x.png]" {
+		t.Errorf("tool message = %+v", tool)
 	}
-	if len(parts) != 2 || parts[0].Type != "text" || parts[1].Type != "image_url" {
-		t.Fatalf("parts = %+v", parts)
+	if len(req.Messages) != 3 || req.Messages[2].Role != "user" {
+		t.Fatalf("messages = %+v, want a user message carrying the image", req.Messages)
+	}
+	parts, ok := req.Messages[2].Content.([]oaContentPart)
+	if !ok || len(parts) != 2 || !strings.Contains(parts[0].Text, id) || parts[1].Type != "image_url" {
+		t.Fatalf("parts = %+v, want a label naming the call, then the image", req.Messages[2].Content)
 	}
 	if parts[1].ImageURL == nil || parts[1].ImageURL.URL != "data:image/png;base64,abc123" {
 		t.Errorf("image_url = %+v", parts[1].ImageURL)
+	}
+}
+
+// Two tools' images and what the user typed: both tool messages still come
+// first, directly after the calls they answer.
+func TestTranslateImagesKeepsToolMessagesTogether(t *testing.T) {
+	img := `{"type":"image","source":{"type":"base64","media_type":"image/png","data":"x"}}`
+	var m aMsg
+	if err := json.Unmarshal([]byte(`{"role":"user","content":[
+		{"type":"tool_result","tool_use_id":"c1","content":[`+img+`]},
+		{"type":"tool_result","tool_use_id":"c2","is_error":true,"content":"denied"},
+		`+img+`,{"type":"text","text":"look"}]}`), &m); err != nil {
+		t.Fatal(err)
+	}
+	got := translateMessage(m)
+	if len(got) != 3 || got[0].Role != "tool" || got[1].Role != "tool" || got[2].Role != "user" {
+		t.Fatalf("messages = %+v", got)
+	}
+	if got[0].Content == "" || got[1].Content != "[tool error] denied" {
+		t.Errorf("tool contents = %q, %q", got[0].Content, got[1].Content)
+	}
+	var kinds string
+	for _, p := range got[2].Content.([]oaContentPart) {
+		kinds += p.Type + " "
+	}
+	if kinds != "text image_url image_url text " {
+		t.Errorf("user parts = %s", kinds)
 	}
 }
 

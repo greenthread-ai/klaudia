@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -38,9 +37,8 @@ func TestStreamErrorEventIsAnError(t *testing.T) {
 
 func TestFailedToolResultSaysSo(t *testing.T) {
 	for failed, want := range map[bool]string{true: "[tool error] denied", false: "denied"} {
-		raw, _ := json.Marshal(markToolError(toolResultContent(json.RawMessage(`"denied"`)), failed))
-		if string(raw) != `"`+want+`"` {
-			t.Errorf("failed=%v: %s, want %q", failed, raw, want)
+		if got := markToolError("denied", failed); got != want {
+			t.Errorf("failed=%v: %q, want %q", failed, got, want)
 		}
 	}
 }
