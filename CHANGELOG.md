@@ -18,6 +18,10 @@ port mirrors (see `internal/version`).
 - **The sub-agent panel says what each one is for.** The task gave way to the
   latest step as soon as there was one, so five Explore rows looked alike. The
   status line says how many are being waited for.
+- **Closing the terminal ends Klaudia.** Where the hang-up signal went to
+  another process (under `login`, for one) it carried on unseen, still spending
+  tokens. Where the signal did arrive, Klaudia died on the spot and skipped
+  stopping its background jobs.
 
 ## v0.10.2 — 2026-12-31
 

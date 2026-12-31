@@ -18,6 +18,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/anthropics/anthropic-sdk-go"
+	"github.com/charmbracelet/x/term"
 
 	"github.com/greenthread-ai/klaudia/internal/config"
 	"github.com/greenthread-ai/klaudia/internal/hostgate"
@@ -1203,10 +1204,18 @@ func Run(ctx context.Context, run RunFunc, history []anthropic.BetaMessageParam,
 	//
 	// Frames are drawn by inlineRenderer rather than Bubble Tea's own renderer,
 	// which cannot survive a resize (see inline.go).
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if fd := os.Stdout.Fd(); term.IsTerminal(fd) {
+		go watchTerminal(ctx, cancel, terminalPoll, func() bool { return !hungUp(fd) })
+	}
 	m := New(ctx, run, history, sess)
 	r := newInlineRenderer(os.Stdout)
 	m.screen, m.out.sink = r, r.print
 	p := tea.NewProgram(rendered{m: m, r: r}, tea.WithOutput(mutedTTY{os.Stdout}))
+	// Bubble Tea does not watch ctx, so a cancelled one has to be passed on or
+	// the program sits in its event loop with everything behind it stopped.
+	defer context.AfterFunc(ctx, p.Quit)()
 	defer quietStandardLogger()()
 	r.start()
 	defer r.stop()

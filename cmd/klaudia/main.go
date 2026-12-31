@@ -21,7 +21,14 @@ func main() {
 	//
 	// The second signal is not caught. If cleanup itself wedges, the user's
 	// next Ctrl+C must still work.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	stops := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	// SIGHUP, the terminal closing, for the same reason: its default is to die
+	// on the spot, which skipped that cleanup. Not under nohup, which asks for
+	// it to be ignored; Notify would undo that.
+	if !signal.Ignored(syscall.SIGHUP) {
+		stops = append(stops, syscall.SIGHUP)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), stops...)
 	defer stop()
 	os.Exit(cli.ExecuteContext(ctx))
 }
