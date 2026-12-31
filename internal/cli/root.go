@@ -84,6 +84,22 @@ func resumeFromSummary(cwd, sessionID string) ([]anthropic.BetaMessageParam, boo
 	return withoutRecordedDrops(path, append(compaction.ReplaceWithSummary(summary), rest...)), true, nil
 }
 
+// recordFork writes the history a fork starts from to the fork's own
+// transcript, exactly as it will be sent. Without it the file held only what
+// was said after the fork, and resuming the fork lost everything before.
+func recordFork(tr *session.Transcript, history []anthropic.BetaMessageParam) error {
+	for _, m := range history {
+		raw, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		if err := tr.Record(string(m.Role), raw); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // withoutRecordedDrops removes from a history rebuilt from the transcript at
 // path the thinking blocks the live loop had removed (session.DroppedThinking
 // says why every reader that resumes a conversation needs this). A transcript
@@ -406,11 +422,11 @@ func acpTranscript(cwd string, mode permission.Mode, model string, limits api.Mo
 func acpLoadHistory(cwd string) func(string) ([]anthropic.BetaMessageParam, error) {
 	return func(sessionID string) ([]anthropic.BetaMessageParam, error) {
 		path := session.ExistingPath(cwd, sessionID)
-		entries, err := session.Read(path)
+		rp, err := session.ReadForResume(path)
 		if err != nil {
 			return nil, fmt.Errorf("no session %s in this project: %w", sessionID, err)
 		}
-		msgs, err := session.Messages(entries)
+		msgs, err := session.Messages(rp.All)
 		if err != nil {
 			return nil, err
 		}
@@ -1240,11 +1256,11 @@ func run(cmd *cobra.Command, opts *options) error {
 			fmt.Fprintln(cmd.ErrOrStderr(), "resuming from compacted summary (--full for the entire transcript)")
 		} else {
 			path := session.ExistingPath(cwd, resumeID)
-			entries, rerr := session.Read(path)
+			rp, rerr := session.ReadForResume(path)
 			if rerr != nil {
 				return fmt.Errorf("resume %s: %w", resumeID, rerr)
 			}
-			initialMessages, rerr = session.Messages(entries)
+			initialMessages, rerr = session.Messages(rp.All)
 			if rerr != nil {
 				return fmt.Errorf("resume %s: %w", resumeID, rerr)
 			}
@@ -1759,6 +1775,11 @@ func run(cmd *cobra.Command, opts *options) error {
 		defer func() { _ = tr.Close() }()
 		recorder = tr
 		transcript = tr
+		if opts.forkSession {
+			if err := recordFork(tr, initialMessages); err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "warning: the fork's transcript lacks its earlier history:", err)
+			}
+		}
 	}
 
 	// A resumed session keeps the system prompt it started with when only the

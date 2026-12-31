@@ -326,6 +326,10 @@ type ResumePoint struct {
 	// After holds the user/assistant entries recorded after that compaction —
 	// all of them when there was none.
 	After []Entry
+	// All holds every user/assistant entry, compacted ones included, less those
+	// a rewind took back: what a full replay resumes from. Read returns the
+	// rewound ones too, so a replay of its entries puts back what the user undid.
+	All []Entry
 }
 
 // ReadForResume reads a transcript the way the live conversation stood when
@@ -364,11 +368,13 @@ func ReadForResume(path string) (ResumePoint, error) {
 					keep--
 				}
 				if keep >= 0 && keep < len(rp.After) {
+					rp.All = rp.All[:len(rp.All)-(len(rp.After)-keep)]
 					rp.After = rp.After[:keep]
 				}
 			}
 		case e.Type == "user" || e.Type == "assistant":
 			rp.After = append(rp.After, e)
+			rp.All = append(rp.All, e)
 		}
 		return true
 	})

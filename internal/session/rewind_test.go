@@ -104,3 +104,35 @@ func TestRewindAfterPartialCompaction(t *testing.T) {
 		t.Fatalf("after = %d entries", len(rp.After))
 	}
 }
+
+// A full replay keeps what a compaction summarised and drops only what a
+// rewind took back, including a rewind made after the compaction.
+func TestAllSurvivesCompactionButNotARewind(t *testing.T) {
+	t.Setenv("KLAUDIA_CONFIG_DIR", t.TempDir())
+	cwd := t.TempDir()
+	tr, err := NewTranscript(Meta{SessionID: "s1", CWD: cwd})
+	if err != nil {
+		t.Fatal(err)
+	}
+	say := func(text string) { tr.Record("user", json.RawMessage(`{"role":"user","content":"`+text+`"}`)) }
+	say("a")
+	say("b")
+	tr.RecordCompaction("S")
+	say("c")
+	say("undone")
+	tr.RecordRewind(2) // the summary and c
+	say("d")
+	rp, err := ReadForResume(Path(cwd, "s1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	for _, e := range rp.All {
+		var m struct{ Content string }
+		_ = json.Unmarshal(e.Message, &m)
+		got += m.Content + " "
+	}
+	if got != "a b c d " {
+		t.Errorf("All = %q, want a b c d", got)
+	}
+}
