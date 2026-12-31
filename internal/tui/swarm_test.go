@@ -28,7 +28,7 @@ func TestSwarmCommand(t *testing.T) {
 		{name: "too many", line: "/swarm 17", limit: 5, says: "1 to 16"},
 		{name: "none", line: "/swarm 0 audit it", limit: 5, says: "1 to 16"},
 		{name: "a task", line: "/swarm audit the packages", limit: 5, says: "up to 5 sub-agents", prompt: "audit the packages"},
-		{name: "a number and a task", line: "/swarm 3 audit the packages", limit: 3, says: "up to 3 sub-agents", prompt: "up to 3 running at once"},
+		{name: "a number and a task", line: "/swarm 3 audit the packages", limit: 3, says: "up to 3 sub-agents", prompt: "3 run at once and any more wait"},
 		{name: "a task waits for the turn, and changes nothing", line: "/swarm 3 audit it", busy: true, limit: 5},
 	}
 	for _, tc := range tests {

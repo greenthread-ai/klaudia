@@ -49,8 +49,12 @@ cannot start their own, so nothing holds a slot while waiting for another.
 ## `/swarm <task>`
 
 A prompt, not a separate mode: it asks the model to split the task, launch the
-parts in one reply, and combine what comes back. It says "up to" the limit and
-to use fewer if the task does not divide.
+parts in one reply, and combine what comes back, without padding small work out
+to the limit. **Measured** on the first live run (Opus 5.5, six parts, limit
+five): told "up to 5 running at once", the model held the sixth part back, and
+it put read-only sub-agents in the background, where each report costs a turn.
+The prompt now says that extra parts queue and that read-only ones belong in
+the foreground.
 
 The banner mentions `/swarm` in a git project of 300 or more tracked files, at
 most three times per machine, and not where it has already been used. The file
