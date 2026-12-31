@@ -166,10 +166,14 @@ func (e *Edit) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]
 	}
 
 	if count == 0 {
+		if starts := flexibleMatches(content, oldString); len(starts) > 0 {
+			return []Result{{Content: fmt.Sprintf("old_string does not match exactly. Ignoring indentation it matches %d place(s), at %s. No edits were made. "+
+				"Copy the file's exact whitespace, and include enough surrounding lines to pick one.", len(starts), lineList(starts)), IsError: true}}, nil
+		}
 		return []Result{{Content: editNotFoundMessage(content, oldString), IsError: true}}, nil
 	}
 	if count > 1 && !in.ReplaceAll {
-		return []Result{{Content: fmt.Sprintf("old_string is not unique (%d matches). Provide more context or set replace_all=true.", count), IsError: true}}, nil
+		return []Result{{Content: fmt.Sprintf("old_string is not unique (%d matches, at %s). Provide more context or set replace_all=true.", count, lineList(exactMatches(content, oldString))), IsError: true}}, nil
 	}
 
 	// Where the change starts, for the frontend's hunk (Result.Data). The
@@ -217,13 +221,60 @@ func (e *Edit) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]
 // It returns ("", false) on zero or multiple matches — ambiguity is never
 // resolved silently.
 func flexibleMatch(content, oldString string) (string, bool) {
+	starts := flexibleMatches(content, oldString)
+	if len(starts) != 1 {
+		return "", false // none, or ambiguous
+	}
+	n := strings.Count(strings.TrimRight(oldString, "\n"), "\n") + 1
+	lines := strings.Split(content, "\n")
+	return strings.Join(lines[starts[0]-1:starts[0]-1+n], "\n"), true
+}
+
+// exactMatches lists the lines (from 1) where s occurs in content.
+func exactMatches(content, s string) []int {
+	var starts []int
+	for at := 0; s != ""; {
+		i := strings.Index(content[at:], s)
+		if i < 0 {
+			break
+		}
+		starts = append(starts, 1+strings.Count(content[:at+i], "\n"))
+		at += i + len(s)
+	}
+	return starts
+}
+
+// lineList writes line numbers for a message, the first few of many.
+func lineList(lines []int) string {
+	const most = 10
+	var b strings.Builder
+	b.WriteString("line")
+	if len(lines) != 1 {
+		b.WriteString("s")
+	}
+	for i, n := range lines {
+		if i == most {
+			fmt.Fprintf(&b, " and %d more", len(lines)-most)
+			break
+		}
+		if i > 0 {
+			b.WriteString(",")
+		}
+		fmt.Fprintf(&b, " %d", n)
+	}
+	return b.String()
+}
+
+// flexibleMatches lists the lines (from 1) where flexibleMatch's comparison
+// succeeds.
+func flexibleMatches(content, oldString string) []int {
 	oldLines := strings.Split(strings.TrimRight(oldString, "\n"), "\n")
 	if len(oldLines) == 0 || (len(oldLines) == 1 && strings.TrimSpace(oldLines[0]) == "") {
-		return "", false // nothing meaningful to match
+		return nil // nothing meaningful to match
 	}
 	contentLines := strings.Split(content, "\n")
 	if len(oldLines) > len(contentLines) {
-		return "", false
+		return nil
 	}
 
 	trimmedEqual := func(start int) bool {
@@ -235,17 +286,11 @@ func flexibleMatch(content, oldString string) (string, bool) {
 		return true
 	}
 
-	match := -1
+	var starts []int
 	for i := 0; i+len(oldLines) <= len(contentLines); i++ {
 		if trimmedEqual(i) {
-			if match != -1 {
-				return "", false // ambiguous
-			}
-			match = i
+			starts = append(starts, i+1)
 		}
 	}
-	if match == -1 {
-		return "", false
-	}
-	return strings.Join(contentLines[match:match+len(oldLines)], "\n"), true
+	return starts
 }

@@ -3,7 +3,9 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp/syntax"
 	"sort"
 	"strings"
 
@@ -142,7 +144,11 @@ func (g *Grep) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 		Ctx:        ctx,
 	})
 	if err != nil {
-		return []Result{{Content: fmt.Sprintf("Error: %v", err), IsError: true}}, nil
+		msg := fmt.Sprintf("Error: %v", err)
+		if bad := (*syntax.Error)(nil); errors.As(err, &bad) {
+			msg += "\nPatterns use Go's RE2 syntax: no lookaround or backreferences, and a literal ( ) [ ] { } . * + ? | is escaped with a backslash."
+		}
+		return []Result{{Content: msg, IsError: true}}, nil
 	}
 	if len(matches) == 0 {
 		return []Result{{Content: "No matches found"}}, nil

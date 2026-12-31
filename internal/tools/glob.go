@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/greenthread-ai/klaudia/internal/native/search"
 	"github.com/greenthread-ai/klaudia/pkg/permission"
@@ -67,7 +71,18 @@ func (g *Glob) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 	} else {
 		root = resolvePath(tctx, root)
 	}
-	files, err := search.Glob(search.GlobOptions{Root: root, Pattern: in.Pattern, Ctx: ctx})
+	pattern := in.Pattern
+	if filepath.IsAbs(pattern) {
+		// Patterns match relative to the root, so an absolute one matched
+		// nothing and read as "no such files".
+		var base string
+		base, pattern = doublestar.SplitPattern(filepath.ToSlash(pattern))
+		root = filepath.FromSlash(base)
+	}
+	if _, err := os.Stat(root); err != nil {
+		return []Result{{Content: fmt.Sprintf("Error: cannot search %s: %v", root, err), IsError: true}}, nil
+	}
+	files, err := search.Glob(search.GlobOptions{Root: root, Pattern: pattern, Ctx: ctx})
 	if err != nil {
 		return []Result{{Content: fmt.Sprintf("Error: %v", err), IsError: true}}, nil
 	}

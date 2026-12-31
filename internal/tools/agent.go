@@ -125,7 +125,14 @@ func (a *Agent) ValidateInput(raw json.RawMessage) error {
 		return err
 	}
 	if !a.valid[in.SubagentType] {
-		return fmt.Errorf("unknown subagent_type %q", in.SubagentType)
+		if len(a.types) == 0 {
+			return fmt.Errorf("unknown subagent_type %q", in.SubagentType)
+		}
+		names := make([]string, 0, len(a.types))
+		for _, t := range a.types {
+			names = append(names, t.Name)
+		}
+		return fmt.Errorf("unknown subagent_type %q: use one of %s", in.SubagentType, strings.Join(names, ", "))
 	}
 	return nil
 }
