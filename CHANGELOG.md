@@ -22,6 +22,18 @@ port mirrors (see `internal/version`).
   another process (under `login`, for one) it carried on unseen, still spending
   tokens. Where the signal did arrive, Klaudia died on the spot and skipped
   stopping its background jobs.
+- **Resuming a fork keeps what came before it.** `--fork-session` recorded only
+  what was said after the fork.
+- **A rewind survives a resume.** In a session that had never been compacted,
+  with `--full`, or loaded over ACP, the rewound turns came back.
+- **The line you type on stays visible on a short terminal** when sub-agents or
+  jobs are listed under it.
+- **OpenAI-compatible: errors sent inside a stream are reported**, so a context
+  overflow there leads to compaction, and failed tool calls are marked as failed.
+- **Tool messages a model can act on.** Glob takes an absolute pattern and says
+  when a directory does not exist; Edit gives the lines that nearly or
+  repeatedly match; Read gives the file's length when the offset is past it;
+  Grep explains the regex dialect; an unknown sub-agent type lists the real ones.
 
 ## v0.10.2 — 2026-12-31
 

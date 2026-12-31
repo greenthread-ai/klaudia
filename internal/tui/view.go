@@ -267,6 +267,27 @@ func (m *Model) clampBottom(s string) string {
 	return strings.Join(lines[len(lines)-budget:], "\n")
 }
 
+// fitRunning cuts the running-work panels to the rows a short terminal has
+// left. They sit under the prompt and clampBottom trims from the top, so what
+// did not fit used to push the line being typed off the screen.
+func (m *Model) fitRunning(running string) string {
+	if running == "" || m.height <= 0 {
+		return running
+	}
+	input := strings.Count(m.promptBox()+m.inputAffordanceView(), "\n") + 1
+	// Kept besides the input: the phase line, the status bar, and the row
+	// clampBottom leaves free.
+	room := m.height - input - 3
+	rows := strings.Split(running, "\n")[1:] // it starts with a newline
+	switch {
+	case len(rows) <= room:
+		return running
+	case room < 2:
+		return "" // the status bar still counts them
+	}
+	return "\n" + strings.Join(append(rows[:room-1:room-1], caption(hintStyle.Render("  …"))), "\n")
+}
+
 // bottomView renders everything below the scrollback: the state-specific prompt
 // or input area, then the persistent status bar. Its measured height is what
 // resize reserves, so the two can never drift.
@@ -287,6 +308,7 @@ func (m *Model) bottomView() string {
 		if jobs := m.jobsPanel(); jobs != "" {
 			running += "\n" + jobs
 		}
+		running = m.fitRunning(running)
 	}
 	withPanel := func(s string) string {
 		// What sits under the panel, plus the status bar and the

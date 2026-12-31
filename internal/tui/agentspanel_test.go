@@ -63,3 +63,25 @@ func TestAgentsPanelFitsTheWidth(t *testing.T) {
 		}
 	}
 }
+
+// The panel is under the prompt and the frame is trimmed from the top, so six
+// sub-agents on a short terminal pushed the line being typed off the screen.
+func TestPromptStaysVisibleOnAShortTerminal(t *testing.T) {
+	for _, height := range []int{6, 8, 10, 14, 40} {
+		m := newTestModel()
+		m.resize(80, height)
+		m.state = stateRunning
+		for _, id := range []string{"a", "b", "c", "d", "e", "f"} {
+			m.renderEvent(agent.Event{Type: "tool_use", ToolName: "Agent", ToolUseID: id,
+				Input: map[string]any{"subagent_type": "Explore", "description": "part " + id}})
+		}
+		m.input.SetValue("typing here")
+		got := stripANSI(m.clampBottom(m.fitLiveRegion(m.bottomView())))
+		if !strings.Contains(got, "typing here") {
+			t.Errorf("height %d: the prompt is gone:\n%s", height, got)
+		}
+		if height >= 40 && strings.Count(got, "◯") != 6 {
+			t.Errorf("height %d: rows missing with room to spare:\n%s", height, got)
+		}
+	}
+}

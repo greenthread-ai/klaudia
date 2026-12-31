@@ -23,6 +23,9 @@ sub-agents it is most of the time anyone wants to watch them.
 - **Not foreground sub-agents that write.** Each works in its own checkout and
   its changes are applied when it finishes. The next should start from them.
 
+In bypass mode the read-only types are not held to it, but they still run
+together: the type decides, and their prompts still tell them not to write.
+
 `dispatchAgents` announces the calls in order, each before the next starts, and
 then sends events as they happen. A consumer matches progress and results by
 `tool_use_id`; results can arrive in any order. The model still gets them in
@@ -59,6 +62,12 @@ the foreground.
 The banner mentions `/swarm` in a git project of 300 or more tracked files, at
 most three times per machine, and not where it has already been used. The file
 count is a guess at where a sub-agent costs less than reading things directly.
+
+## No approval prompts
+
+Sub-agents are given `hostgate.HeadlessApprover`, which answers by itself, so
+several at once cannot compete for the TUI's one prompt. An approver that asks
+a person must queue its questions before it is given to a `Spawner`.
 
 ## Not done
 
