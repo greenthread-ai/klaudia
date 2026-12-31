@@ -78,6 +78,7 @@ type aBlock struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"` // tool_result
 	Content   json.RawMessage `json:"content,omitempty"`     // tool_result (string or blocks)
 	Source    json.RawMessage `json:"source,omitempty"`      // image
+	IsError   bool            `json:"is_error,omitempty"`    // tool_result
 }
 
 // --- OpenAI Chat Completions shapes ---
@@ -316,7 +317,7 @@ func translateMessage(m aMsg) []oaMessage {
 			toolResults = append(toolResults, oaMessage{
 				Role:       "tool",
 				ToolCallID: b.ToolUseID,
-				Content:    toolResultContent(b.Content),
+				Content:    markToolError(toolResultContent(b.Content), b.IsError),
 			})
 		}
 	}
@@ -336,6 +337,22 @@ func translateMessage(m aMsg) []oaMessage {
 		}
 	}
 	return msgs
+}
+
+// markToolError says in the text that a tool call failed. Chat Completions has
+// no is_error, so a refusal or a failure used to arrive looking like a result.
+func markToolError(content any, failed bool) any {
+	const mark = "[tool error] "
+	if !failed {
+		return content
+	}
+	switch c := content.(type) {
+	case string:
+		return mark + c
+	case []oaContentPart:
+		return append([]oaContentPart{{Type: "text", Text: mark}}, c...)
+	}
+	return content
 }
 
 // toolResultContent extracts text and image blocks from an Anthropic tool_result
