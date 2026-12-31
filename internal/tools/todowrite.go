@@ -54,9 +54,16 @@ func planFor(tctx Context, built *plan.Store) *plan.Store {
 func (t *TodoWrite) Name() string { return "TodoWrite" }
 
 func (t *TodoWrite) Description(context.Context) (string, error) {
-	return "Update the task list. Pass the complete, updated list of todos each time. " +
+	return "Update the task list, which the user watches live to see where the work stands. " +
+		"Pass the complete, updated list of todos each time. " +
 		"Each todo has content (imperative), status (pending|in_progress|completed), and " +
-		"activeForm (present-continuous). Keep exactly one task in_progress at a time.", nil
+		"activeForm (present-continuous). Keep exactly one task in_progress at a time.\n\n" +
+		"Update it the moment a step finishes, before starting the next, not in batches: " +
+		"mark the finished one completed and the next in_progress in one call. " +
+		"Give repeated work a step per round (\"Round 1: hair\", \"Round 2: hands\"), not one step " +
+		"for \"Rounds 1-5\", so progress through it shows. " +
+		"When the user changes direction or you learn something that changes the work, rewrite the " +
+		"list to match: add, split, reword or drop steps. Mark a step completed only when it is really done.", nil
 }
 
 func (t *TodoWrite) InputSchema() json.RawMessage { return t.schema.Raw }

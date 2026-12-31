@@ -9,11 +9,24 @@ import (
 	"github.com/greenthread-ai/klaudia/pkg/plan"
 )
 
-// planMaxRows caps the expanded panel. The panel lives in the live region,
-// which clampBottom keeps shorter than the terminal by trimming from the top —
-// an unbounded list on a 24-row terminal would push the streaming preview off
-// and then start eating its own header.
-const planMaxRows = 8
+// planMinRows is what the expanded panel may use however short the terminal,
+// as long as the input below it still fits.
+const planMinRows = 8
+
+// planRows is how many rows the panel may take when the rest of the live
+// region needs below rows. The panel shows every step in full when there is
+// room, so the limit is the screen's: up to two thirds of it, leaving some of
+// the transcript in view, and never so much that clampBottom, which trims from
+// the top, would eat the panel's own header.
+//
+// It was a flat 8 rows, which on a tall terminal hid finished and later steps
+// ("+2 more") above rows of empty space, with no key to show them.
+func (m *Model) planRows(below int) int {
+	if m.height <= 0 {
+		return planMinRows
+	}
+	return min(max(planMinRows, m.height*2/3), m.height-1-below)
+}
 
 // planVisible reports whether the panel has anything to show.
 //
@@ -27,97 +40,109 @@ func planVisible(snap plan.Snapshot) bool {
 	return len(snap.Items) > 0 && snap.Remaining() > 0
 }
 
-// renderPlan draws the panel at width, or "" when it is hidden.
-//
-// Every line is truncated rather than wrapped. fitLiveRegion would wrap an
-// over-long line safely, but a step that wraps turns a fixed-height panel into
-// one whose height depends on the prose, and the row budget above is the
-// whole reason the panel cannot crowd out the input.
-//
-// Titled "Plan" only once a plan is approved; before that it is the model's
-// working list, and calling it the plan is how a research checklist came to
-// read as the approved plan's steps.
-func renderPlan(snap plan.Snapshot, collapsed bool, width int) string {
-	title := "Steps"
+// planTitle is "Plan" only once a plan is approved; before that it is the
+// model's working list, and calling it the plan is how a research checklist
+// came to read as the approved plan's steps.
+func planTitle(snap plan.Snapshot) string {
 	if snap.Approved {
-		title = "Plan"
+		return "Plan"
 	}
-	return renderWorkList(snap, title, "", collapsed, width)
+	return "Steps"
 }
 
-// renderWorkList is renderPlan for any step list: title names whose list it is
-// ("Plan", "Goal") and suffix follows the count (" · iteration 2/6"). One panel
-// draws both, so a /goal run shows its checklist where a plan shows its steps
-// instead of leaving a stale plan up while it works.
-func renderWorkList(snap plan.Snapshot, title, suffix string, collapsed bool, width int) string {
+// renderWorkList draws a step list at width in at most maxRows rows, or ""
+// when it is hidden. title names whose list it is ("Plan", "Goal") and suffix
+// follows the count (" · iteration 2/6"). One panel draws both, so a /goal run
+// shows its checklist where a plan shows its steps instead of leaving a stale
+// plan up while it works.
+//
+// Steps wrap rather than truncate, and the one under way shows its content,
+// not its active form: models write that much shorter ("Finishing round A2
+// hair" for "Phase A round 2: hair (fix silhouette, blind compare)"), so the
+// step being worked on was the one with least said about it.
+func renderWorkList(snap plan.Snapshot, title, suffix string, collapsed bool, width, maxRows int) string {
 	if !planVisible(snap) {
 		return ""
 	}
-	limit := width - 4 // caption indent plus fitLiveRegion's last-column rule
-	if limit < 20 {
-		limit = 20
-	}
+	limit := max(width-4, 20) // caption indent plus fitLiveRegion's last-column rule
 	fit := func(s string) string { return ansi.Truncate(s, limit, "…") }
 	count := fmt.Sprintf("%s %d/%d%s", title, snap.Completed(), len(snap.Items), suffix)
 
-	if collapsed {
+	if collapsed || maxRows < 2 {
 		line := "▸ " + count
 		if a, ok := snap.Active(); ok {
 			line += " · " + activeLabel(a)
 		}
-		return caption(bannerStyle.Render(fit(line)) + hintStyle.Render("  (ctrl+t)"))
+		const hint = "  (ctrl+t)"
+		return caption(bannerStyle.Render(ansi.Truncate(line, max(limit-len(hint), 10), "…")) + hintStyle.Render(hint))
 	}
 
 	lines := []string{caption(bannerStyle.Render(fit("▾ "+count)) + hintStyle.Render("  (ctrl+t to collapse)"))}
-	item := func(it plan.Item) string {
+	item := func(it plan.Item) []string {
+		mark, render := "  ○ ", func(s string) string { return s }
 		switch it.Status {
 		case plan.StatusCompleted:
-			return caption(toolStyle.Render(fit("  ✓ " + it.Content)))
+			mark, render = "  ✓ ", func(s string) string { return toolStyle.Render(s) }
 		case plan.StatusInProgress:
-			return caption(askStyle.Render(fit("  ● " + activeLabel(it))))
-		default:
-			return caption(fit("  ○ " + it.Content))
+			mark, render = "  ● ", func(s string) string { return askStyle.Render(s) }
 		}
+		var out []string
+		text := strings.Join(strings.Fields(it.Content), " ")
+		for _, ln := range strings.Split(ansi.Wrap(text, limit-4, ""), "\n") {
+			out = append(out, caption(render(mark+ln)))
+			mark = "    "
+		}
+		return out
 	}
 
-	// Short enough to show whole: keep the finished steps in place, so the
-	// list reads in the order it was written.
-	if len(snap.Items) <= planMaxRows-1 {
-		for _, it := range snap.Items {
-			lines = append(lines, item(it))
-		}
-		return strings.Join(lines, "\n")
+	// Everything fits: keep the finished steps in place, so the list reads in
+	// the order it was written.
+	var all []string
+	for _, it := range snap.Items {
+		all = append(all, item(it)...)
+	}
+	if len(all) <= maxRows-1 {
+		return strings.Join(append(lines, all...), "\n")
 	}
 
 	// Too long: fold the finished steps into one line and show what is left,
 	// in order, as far as the budget goes. What is left is what the user is
 	// watching for; what is done is a count.
-	budget := planMaxRows - 1
-	if done := snap.Completed(); done > 0 {
+	budget := maxRows - 1
+	if done := snap.Completed(); done > 0 && budget > 1 {
 		lines = append(lines, caption(toolStyle.Render(fit(fmt.Sprintf("  ✓ %d done", done)))))
 		budget--
 	}
-	var open []plan.Item
+	var open [][]string
+	total := 0
 	for _, it := range snap.Items {
 		if !it.Done() {
-			open = append(open, it)
+			rows := item(it)
+			open = append(open, rows)
+			total += len(rows)
 		}
 	}
-	shown := open
-	if len(open) > budget {
-		shown = open[:budget-1] // one row for the "+k more" line
+	if total > budget && budget > 1 {
+		budget-- // one row for the "+k more" line
 	}
-	for _, it := range shown {
-		lines = append(lines, item(it))
-	}
-	if rest := len(open) - len(shown); rest > 0 {
-		lines = append(lines, caption(hintStyle.Render(fmt.Sprintf("  +%d more", rest))))
+	for i, rows := range open {
+		if len(rows) > budget {
+			if i == 0 { // one step longer than the panel: as much as fits
+				lines, i = append(lines, rows[:budget]...), 1
+			}
+			if rest := len(open) - i; rest > 0 && len(lines) < maxRows {
+				lines = append(lines, caption(hintStyle.Render(fmt.Sprintf("  +%d more", rest))))
+			}
+			break
+		}
+		lines = append(lines, rows...)
+		budget -= len(rows)
 	}
 	return strings.Join(lines, "\n")
 }
 
-// activeLabel is how the step being worked on reads: "Running the tests"
-// rather than "Run the tests". The model supplies both forms; an empty
+// activeLabel is how the step being worked on reads in the one-line form:
+// "Running the tests" rather than "Run the tests". The model supplies both forms; an empty
 // ActiveForm falls back to the imperative rather than to a blank line.
 func activeLabel(it plan.Item) string {
 	if s := strings.TrimSpace(it.ActiveForm); s != "" {

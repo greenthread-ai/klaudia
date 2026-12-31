@@ -346,10 +346,21 @@ for, which is not what this is.
   `tool_result` it belongs to, in every frontend. The tracker is per `Run`, so
   each turn re-sends the current plan once — which is how ACP catches up after
   `session/load`.
-- **TUI.** `tui/planview.go` draws a live panel above the prompt (an 8-row
-  cap, completed steps folded, Ctrl+T collapses it, hidden once every step is
-  done); in scrollback a `TodoWrite` result is one line, `plan updated · n/m
+- **TUI.** `tui/planview.go` draws a live panel above the prompt (every
+  step in full, wrapped, up to two thirds of the terminal; past that, completed
+  steps fold and the rest is "+N more"; Ctrl+T collapses it, hidden once every
+  step is done; the cap was a flat 8 rows, which hid steps above empty screen); in scrollback a `TodoWrite` result is one line, `plan updated · n/m
   done`, since the panel already shows the list.
+- **A list left alone is pointed out.** `agent/plannudge.go` adds a note to the
+  tool results when steps are open and 20 tool-calling replies have passed
+  without a `TodoWrite`, and again every 20 after that. Measured: one session
+  went 172 tool calls (1h41m) across three finished steps without an update,
+  while the model's own prose had the state right. **Assumed:** 20. Across 25
+  recorded sessions, 131 of 278 gaps between updates reached it. The count is
+  read from the conversation, so it carries across `Run`s, and the note is in
+  the recorded message, so a resume replays what was sent. The open steps also
+  go into every compaction summary (`SummaryWithSteps`), since a compaction
+  drops the `TodoWrite` calls that were the model's only copy.
 - **stream-json.** The driver writes events verbatim, so `plan.Snapshot` and
   `plan.Item` carry snake_case JSON tags (`items`, `content`, `status`,
   `active_form`, `approved`, `path`, `rev`). Measured before the tags: the

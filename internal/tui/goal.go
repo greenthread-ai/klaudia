@@ -414,5 +414,5 @@ func (m *Model) workList() (snap plan.Snapshot, title, suffix string) {
 	if running && !m.loopPlan {
 		return m.goalList, "Goal", suffix
 	}
-	return m.plan, "Plan", suffix
+	return m.plan, planTitle(m.plan), suffix
 }

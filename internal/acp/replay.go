@@ -5,6 +5,7 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go"
 
+	"github.com/greenthread-ai/klaudia/pkg/agent"
 	"github.com/greenthread-ai/klaudia/pkg/api"
 	"github.com/greenthread-ai/klaudia/pkg/plan"
 )
@@ -58,7 +59,8 @@ func (t *translator) replayMessage(m anthropic.BetaMessageParam) bool {
 		switch {
 		case b.OfText != nil:
 			text := b.OfText.Text
-			if _, marker := api.RevealedName(b); marker || strings.TrimSpace(text) == "" {
+			if _, marker := api.RevealedName(b); marker || strings.TrimSpace(text) == "" ||
+				(m.Role == anthropic.BetaMessageParamRoleUser && agent.IsContextNote(text)) {
 				continue
 			}
 			if m.Role == anthropic.BetaMessageParamRoleAssistant {

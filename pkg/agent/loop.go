@@ -782,6 +782,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// A tool can change the mode (approving a plan does), so the next
 		// request is told here, in the message carrying the results.
 		tellMode(messages, &toolResultMsg, permission.CurrentMode(opts.Permission))
+		tellStaleSteps(messages, &toolResultMsg, opts.Plan)
 		messages = append(messages, toolResultMsg)
 
 		// Now persist BOTH back-to-back. The window for process termination
@@ -959,6 +960,7 @@ func (l *Loop) autocompact(ctx context.Context, messages []anthropic.BetaMessage
 	if err != nil {
 		return messages, err
 	}
+	summary = SummaryWithSteps(summary, opts.Plan)
 	if opts.OnSummary != nil {
 		opts.OnSummary(summary)
 	}

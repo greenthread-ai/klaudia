@@ -112,15 +112,21 @@ func Load(path string) (Recording, error) {
 					continue
 				}
 			}
+			hasResult := false
 			for _, b := range m.Content {
 				switch {
+				case b.OfToolResult != nil:
+					hasResult = true
 				case b.OfToolUse != nil:
 					in, _ := json.Marshal(b.OfToolUse.Input)
 					s.toolUses = append(s.toolUses, toolUse{b.OfToolUse.ID, b.OfToolUse.Name, in})
-				case e.Type == "user" && b.OfToolResult == nil:
+				case e.Type == "user":
 					s.newTurn = true
 				}
 			}
+			// Text beside tool results is a note the loop added (the mode, a
+			// stale step list), not a prompt.
+			s.newTurn = s.newTurn && !hasResult
 			steps = append(steps, s)
 		}
 	}

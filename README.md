@@ -287,7 +287,8 @@ is half way to auto-compact (amber, with what is left, from 80%). Long
 output is kept in full: the preview tells you its number and `/last <n>` opens
 it in `$PAGER`, where searching and copying are your pager's job. While the
 model works through a plan its step list sits above the prompt (**Plan** once
-approved, **Steps** before) — `Ctrl+T` collapses it to one line — and
+approved, **Steps** before), as tall as the list needs up to two thirds of
+the screen — `Ctrl+T` collapses it to one line — and
 disappears once every step is done. `/search`,
 `/outline` and `/errors` index the session, and `/open <path:line>` sends a
 reference copied from a stack trace straight to `$EDITOR`.

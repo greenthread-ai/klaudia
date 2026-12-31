@@ -1923,7 +1923,12 @@ func run(cmd *cobra.Command, opts *options) error {
 		}
 		sess.Compact = func(ctx context.Context, history []anthropic.BetaMessageParam) ([]anthropic.BetaMessageParam, string, error) {
 			return compactAndPersist(ctx, history, func(ctx context.Context, history []anthropic.BetaMessageParam) ([]anthropic.BetaMessageParam, string, error) {
-				return loop.Compact(ctx, history, resolveModel(sess.Model), int64(sess.MaxTokens), sess.Effort)
+				_, summary, err := loop.Compact(ctx, history, resolveModel(sess.Model), int64(sess.MaxTokens), sess.Effort)
+				if err != nil {
+					return nil, "", err
+				}
+				summary = agent.SummaryWithSteps(summary, planStore)
+				return compaction.ReplaceWithSummary(summary), summary, nil
 			}, func(summary string) {
 				onSummary(summary)
 				// /compact runs outside the loop, so autocompact's boundary

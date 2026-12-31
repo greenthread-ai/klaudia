@@ -36,6 +36,7 @@ func TestRenderPlan(t *testing.T) {
 		snap      plan.Snapshot
 		collapsed bool
 		width     int
+		maxRows   int // 0 means planMinRows
 		// contains and absent are checked against the plain text.
 		contains []string
 		absent   []string
@@ -51,22 +52,35 @@ func TestRenderPlan(t *testing.T) {
 		{
 			name: "short list shows every step in order", width: 80, rows: 4,
 			snap:     plan.Snapshot{Approved: true, Items: items(done, prog, pend)},
-			contains: []string{"Plan 1/3", "✓ step 1", "● Doing step 2", "○ step 3"},
+			contains: []string{"Plan 1/3", "✓ step 1", "● step 2", "○ step 3"},
 		},
 		{
-			// The step being worked on reads in its active form; falling back
-			// to the imperative beats a blank row when the model omits it.
-			name: "missing active form falls back to the content", width: 80, rows: 2,
+			// Collapsed, the step reads in its active form; falling back to
+			// the imperative beats a blank when the model omits it.
+			name: "missing active form falls back to the content", width: 80, rows: 1, collapsed: true,
 			snap:     plan.Snapshot{Items: []plan.Item{{Content: "write it", Status: prog}}},
-			contains: []string{"● write it"},
+			contains: []string{"· write it"},
 		},
 		{
 			// The panel must not grow with the plan: it shares the live
 			// region with the input, and clampBottom trims from the top.
-			name: "long list folds and windows", width: 80, rows: planMaxRows,
+			name: "long list folds and windows", width: 80, rows: planMinRows,
 			snap:     plan.Snapshot{Approved: true, Items: twelve},
-			contains: []string{"Plan 3/12", "✓ 3 done", "● Doing step 4", "○ later 5", "+4 more"},
+			contains: []string{"Plan 3/12", "✓ 3 done", "● step 4", "○ later 5", "+4 more"},
 			absent:   []string{"step 1", "later 12"},
+		},
+		{
+			// Reported from a live session: "✓ 2 done" and "+2 more" on a
+			// screen with room for all nine.
+			name: "a long list shows every step when there is room", width: 80, maxRows: 30, rows: 13,
+			snap:     plan.Snapshot{Approved: true, Items: twelve},
+			contains: []string{"✓ step 1", "✓ step 3", "● step 4", "○ later 12"},
+			absent:   []string{"more", "3 done"},
+		},
+		{
+			name: "no room but for the header is the one-line form", width: 80, maxRows: 1, rows: 1,
+			snap:     plan.Snapshot{Approved: true, Items: twelve},
+			contains: []string{"▸ Plan 3/12 · Doing step 4"},
 		},
 		{
 			// Before approval it is the model's working list, not "the
@@ -83,16 +97,26 @@ func TestRenderPlan(t *testing.T) {
 			contains: []string{"▸ Plan 1/3 · Doing step 2", "ctrl+t"},
 		},
 		{
-			// A long step must not wrap: a wrapped row makes the panel's
-			// height depend on prose, which is what the row cap prevents.
-			name: "long step is truncated, not wrapped", width: 40, rows: 2,
-			snap:     plan.Snapshot{Items: []plan.Item{{Content: strings.Repeat("x", 200), Status: pend}}},
-			contains: []string{"…"},
+			// Nothing else shows a step's full text, so it wraps.
+			name: "a long step wraps in full", width: 40, rows: 4,
+			snap:     plan.Snapshot{Items: []plan.Item{{Content: "one two three four five six seven eight nine ten eleven twelve thirteen last", Status: pend}}},
+			contains: []string{"○ one two", "last"},
+			absent:   []string{"…"},
+		},
+		{
+			// Wrapped rows count against the cap like any others.
+			name: "a step longer than the panel is cut at the cap", width: 40, rows: planMinRows,
+			snap:     plan.Snapshot{Items: []plan.Item{{Content: strings.Repeat("x", 900), Status: prog}, {Content: "next", Status: pend}}},
+			contains: []string{"● xxx", "+1 more"},
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := renderPlan(tc.snap, tc.collapsed, tc.width)
+			maxRows := tc.maxRows
+			if maxRows == 0 {
+				maxRows = planMinRows
+			}
+			got := renderWorkList(tc.snap, planTitle(tc.snap), "", tc.collapsed, tc.width, maxRows)
 			plain := ansi.Strip(got)
 			if tc.rows == 0 {
 				if got != "" {
@@ -154,7 +178,7 @@ func TestPlanPanelInTheLiveRegion(t *testing.T) {
 	newModel := func() *Model {
 		m := newTestModel()
 		m.width, m.height, m.ready = 100, 40, true
-		m.renderEvent(agent.Event{Type: "plan", Plan: &plan.Snapshot{Items: items(done, prog, pend), Rev: 2}})
+		m.renderEvent(agent.Event{Type: "plan", Plan: &plan.Snapshot{Approved: true, Items: items(done, prog, pend), Rev: 2}})
 		return m
 	}
 
@@ -226,5 +250,28 @@ func TestExitPlanResultFoldsToOneLine(t *testing.T) {
 	failed := "Plan approved. Plan mode is now off.\n\n(The plan could not be saved: disk full)"
 	if got := exitPlanResultLine(failed); got != "plan approved (The plan could not be saved: disk full)" {
 		t.Errorf("save error lost: %q", got)
+	}
+}
+
+// The panel takes the room there is and no more: clampBottom trims from the
+// top, so a panel that overran would lose its own header first.
+func TestPlanPanelFitsTheTerminal(t *testing.T) {
+	statuses := []string{done, done, prog}
+	for len(statuses) < 40 {
+		statuses = append(statuses, pend)
+	}
+	for _, height := range []int{12, 24, 40, 80} {
+		m := newTestModel()
+		m.width, m.height, m.ready = 100, height, true
+		m.state = stateRunning
+		m.renderEvent(agent.Event{Type: "plan", Plan: &plan.Snapshot{Items: items(statuses...), Rev: 2}})
+		view := ansi.Strip(m.clampBottom(m.fitLiveRegion(m.bottomView())))
+		// An unapproved list is "Steps" on screen too, not only in the helper.
+		if !strings.Contains(view, "Steps 2/40") {
+			t.Errorf("height %d: the panel's header was trimmed:\n%s", height, view)
+		}
+		if all := strings.Contains(view, "○ step 40"); all != (height == 80) {
+			t.Errorf("height %d: last step shown = %v:\n%s", height, all, view)
+		}
 	}
 }

@@ -269,8 +269,22 @@ func (m *Model) bottomView() string {
 	// were just printed in scrollback directly above its prompt, and a
 	// checklist wedged between the two reads as part of the question.
 	snap, title, suffix := m.workList()
-	panel := renderWorkList(snap, title, suffix, m.planCollapsed, m.width)
+	// Running work sits under the prompt, while idle and while running: in a
+	// question's states it would read as one of the answers.
+	var running string
+	if m.state == stateIdle || m.state == stateRunning {
+		if agents := m.agentsPanel(); agents != "" {
+			running += "\n" + agents
+		}
+		if jobs := m.jobsPanel(); jobs != "" {
+			running += "\n" + jobs
+		}
+	}
 	withPanel := func(s string) string {
+		// What sits under the panel, plus the status bar and the
+		// queued-message hint.
+		below := strings.Count(s+running, "\n") + 1 + 2
+		panel := renderWorkList(snap, title, suffix, m.planCollapsed, m.width, m.planRows(below))
 		if panel == "" {
 			return s
 		}
@@ -338,16 +352,7 @@ func (m *Model) bottomView() string {
 	default:
 		bottom = withPanel(m.promptBox() + m.inputAffordanceView())
 	}
-	// Running work sits under the prompt, while idle and while running: in a
-	// question's states it would read as one of the answers.
-	if m.state == stateIdle || m.state == stateRunning {
-		if agents := m.agentsPanel(); agents != "" {
-			bottom += "\n" + agents
-		}
-		if jobs := m.jobsPanel(); jobs != "" {
-			bottom += "\n" + jobs
-		}
-	}
+	bottom += running
 	// Persistent status bar at the very bottom, in every state.
 	return bottom + "\n" + caption(m.statusLine())
 }

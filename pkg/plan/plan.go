@@ -177,17 +177,7 @@ func (s *Store) TakeReloaded() (string, bool) {
 	if len(s.items) == 0 {
 		b.WriteString("_No steps recorded yet._\n")
 	}
-	for _, it := range s.items {
-		box := "[ ]"
-		if it.Done() {
-			box = "[x]"
-		}
-		b.WriteString("- " + box + " " + it.Content)
-		if it.Status == StatusInProgress {
-			b.WriteString(" " + inProgressMarker)
-		}
-		b.WriteString("\n")
-	}
+	b.WriteString(checklist(s.items))
 	b.WriteString("Carry on from there, and keep the list current with TodoWrite — it is what the user sees. " +
 		"Where the list and the approved text differ, the list is what is followed.")
 	return b.String(), true
@@ -417,7 +407,17 @@ func (s *Store) renderLocked() string {
 		b.WriteString("_No steps recorded yet._\n")
 		return b.String()
 	}
-	for _, it := range s.items {
+	b.WriteString(checklist(s.items))
+	return b.String()
+}
+
+// Checklist is the steps as Markdown checkboxes, one per line: the form the
+// artefact holds and the model is shown.
+func (s Snapshot) Checklist() string { return checklist(s.Items) }
+
+func checklist(items []Item) string {
+	var b strings.Builder
+	for _, it := range items {
 		box := "[ ]"
 		if it.Done() {
 			box = "[x]"

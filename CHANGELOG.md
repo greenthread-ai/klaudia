@@ -5,6 +5,18 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **The step list keeps up with the work.** Klaudia now reminds the model when
+  steps are open and the list has gone 20 rounds of tool calls without an
+  update (one session went 172 calls with three finished steps unticked). The
+  `TodoWrite` guidance asks for steps to be ticked as they finish, one step per
+  round of repeated work, and a rewrite when the work changes. Compaction
+  carries the open steps forward.
+- **The step panel uses the screen.** It shows every step in full, wrapped, up
+  to two thirds of the terminal, instead of eight rows and "+2 more"; the step
+  under way shows its whole text, not a shortened form. An unapproved list is
+  titled "Steps", as documented; it said "Plan".
+
 ### Security
 - **OpenTelemetry v1.48.0.** Fixes three moderate advisories in the trace
   exporter (GHSA-49pp-h3pg-v763, GHSA-fjhj-hvgg-j937, GHSA-g3pw-h497-xqr9):
