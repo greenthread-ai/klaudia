@@ -1,5 +1,7 @@
 package tool
 
+import "encoding/json"
+
 // Concurrency safety is opt-in, by implementing ConcurrencySafe.
 //
 // The agent loop runs a batch of tool calls one at a time by default, and that
@@ -26,6 +28,21 @@ package tool
 // implement it, or returns false, runs on its own.
 type ConcurrencySafe interface {
 	ConcurrencySafe() bool
+}
+
+// ConcurrencySafeCall is ConcurrencySafe for a tool where it depends on the
+// call: a sub-agent that only reads may run beside another, one that edits the
+// shared working tree may not.
+type ConcurrencySafeCall interface {
+	ConcurrencySafeCall(input json.RawMessage) bool
+}
+
+// IsConcurrencySafeCall reports whether this call of t may run beside others.
+func IsConcurrencySafeCall(t Tool, input json.RawMessage) bool {
+	if c, ok := t.(ConcurrencySafeCall); ok {
+		return c.ConcurrencySafeCall(input)
+	}
+	return IsConcurrencySafe(t)
 }
 
 // IsConcurrencySafe reports whether t has opted in. The default is false:

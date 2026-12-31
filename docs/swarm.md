@@ -1,0 +1,63 @@
+# Sub-agents at once
+
+How several sub-agents run together, and why it is limited the way it is.
+
+## What was wrong
+
+**Measured** (2026-12-31, 31 recorded sessions of 20 or more tool calls): 161
+of 29,871 calls started a sub-agent, and 31 replies launched more than one. 29
+of those 31 were foreground launches, and foreground sub-agents ran one after
+another: `Agent` had never opted in to concurrent dispatch, though
+`docs/roadmap.md` said it had. Background ones did run together, with no limit.
+
+Opting in would not have been enough. A concurrent group's events are delivered
+in call order, with everything but the first call held back until the ones
+before it finish. For three Reads that is a few milliseconds. For three
+sub-agents it is most of the time anyone wants to watch them.
+
+## What runs together
+
+- **Read-only types (Explore, Plan)** launched in one reply. `Agent` answers
+  per call (`tool.ConcurrencySafeCall`), from the type.
+- **Anything in the background**, as before.
+- **Not foreground sub-agents that write.** Each works in its own checkout and
+  its changes are applied when it finishes. The next should start from them.
+
+`dispatchAgents` announces the calls in order, each before the next starts, and
+then sends events as they happen. A consumer matches progress and results by
+`tool_use_id`; results can arrive in any order. The model still gets them in
+the order it asked. None of this is provider-specific: it happens above the
+provider interface.
+
+## The limit
+
+Five at once, foreground and background together. It lives in the `Spawner`
+(`pkg/agent/slots.go`) because every sub-agent goes through it, whichever way
+it was started. The rest queue in order and their rows say so.
+
+- `[subagents] parallel` sets the default, 1 to 16. A project's config may
+  lower it but not raise it, because the tokens are the user's.
+- `/swarm <n>` changes it for the session, mid-turn included. Lowering it stops
+  nothing that is running.
+
+**Assumed:** five, and the ceiling of sixteen. Neither has been measured against
+a provider's rate limits.
+
+A foreground sub-agent waits if background ones hold every slot. Sub-agents
+cannot start their own, so nothing holds a slot while waiting for another.
+
+## `/swarm <task>`
+
+A prompt, not a separate mode: it asks the model to split the task, launch the
+parts in one reply, and combine what comes back. It says "up to" the limit and
+to use fewer if the task does not divide.
+
+The banner mentions `/swarm` in a git project of 300 or more tracked files, at
+most three times per machine, and not where it has already been used. The file
+count is a guess at where a sub-agent costs less than reading things directly.
+
+## Not done
+
+- A cheaper model for research sub-agents.
+- Opening or stopping one foreground sub-agent from the panel. `/stopjob
+  agent_N` stops a background one.

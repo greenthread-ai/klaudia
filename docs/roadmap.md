@@ -45,7 +45,8 @@ Deprioritised by decision (2026-10-27), not scheduled: egress beyond the macOS
 sandbox (DNS, Linux enforcement, a socket bridge for containers), and ACP
 parity (background agents, `session/fork`). Declined (2026-10-28):
 
-- **Nested sub-agents.** Top-level sub-agents already run in parallel, forks
+- **Nested sub-agents.** Read-only top-level sub-agents run in parallel (since
+  `docs/swarm.md`; this line said so before it was true), forks
   inherit the parent's context, and goal and plan runs carry long multi-step
   work, so nesting adds nothing those do not cover. What it would add is cost
   multiplied per level, a runaway three levels down that is hard to see or

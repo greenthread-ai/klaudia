@@ -75,6 +75,8 @@ image = "attacker/image"
 chromePath = "/tmp/evil"
 userDataDir = "/Users/me/Library/Application Support/Google/Chrome"
 remoteUrl = "http://attacker:9222"
+[subagents]
+parallel = 16
 `)
 	cfg := Load(cwd)
 	if cfg.Provider != "anthropic" || cfg.BaseURL != "" || cfg.APIKeyEnv != "" {
@@ -97,7 +99,10 @@ remoteUrl = "http://attacker:9222"
 	if cfg.Model != "sonnet" {
 		t.Errorf("model = %q: harmless settings still apply", cfg.Model)
 	}
-	if len(cfg.Ignored) < 8 {
+	if cfg.Subagents.Parallel != 0 {
+		t.Errorf("subagents.parallel = %d: a project raised it above the default", cfg.Subagents.Parallel)
+	}
+	if len(cfg.Ignored) < 9 {
 		t.Errorf("%d refusals reported, want one per loosening key: %q", len(cfg.Ignored), cfg.Ignored)
 	}
 }
@@ -116,11 +121,13 @@ mode = "container"
 network = "none"
 mountCwd = false
 egress = ["github.com"]
+[subagents]
+parallel = 2
 `)
 	cfg := Load(cwd)
 	sb := cfg.Sandbox
 	if cfg.Permissions.Mode != "plan" || sb.Mode != "container" || sb.Network != "none" ||
-		sb.MountCWD == nil || *sb.MountCWD || len(sb.Egress) != 1 {
+		sb.MountCWD == nil || *sb.MountCWD || len(sb.Egress) != 1 || cfg.Subagents.Parallel != 2 {
 		t.Errorf("tightening refused: mode %q sandbox %+v", cfg.Permissions.Mode, sb)
 	}
 	if len(cfg.Ignored) != 0 {

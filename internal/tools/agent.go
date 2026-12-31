@@ -24,6 +24,8 @@ type Spawner interface {
 type AgentTypeInfo struct {
 	Name        string
 	Description string
+	// ReadOnly types change nothing, so several may run at once in the turn.
+	ReadOnly bool
 }
 
 // AgentInput is the Agent tool's input.
@@ -52,6 +54,8 @@ type Agent struct {
 	spawner Spawner
 	types   []AgentTypeInfo
 	valid   map[string]bool
+	// readOnly holds the types whose calls may run side by side.
+	readOnly map[string]bool
 }
 
 // NewAgent constructs the Agent tool. types lists the selectable sub-agent
@@ -61,11 +65,21 @@ func NewAgent(spawner Spawner, types []AgentTypeInfo) (*Agent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("agent: build schema: %w", err)
 	}
-	valid := make(map[string]bool, len(types))
+	valid, readOnly := make(map[string]bool, len(types)), map[string]bool{}
 	for _, t := range types {
 		valid[t.Name] = true
+		readOnly[t.Name] = t.ReadOnly
 	}
-	return &Agent{schema: s, spawner: spawner, types: types, valid: valid}, nil
+	return &Agent{schema: s, spawner: spawner, types: types, valid: valid, readOnly: readOnly}, nil
+}
+
+// ConcurrencySafeCall lets read-only sub-agents launched in one reply run
+// together. One that can write runs alone in the foreground: its changes are
+// applied to the working tree when it finishes, and the next should start from
+// them. A background call returns at once, so it gains nothing here.
+func (a *Agent) ConcurrencySafeCall(raw json.RawMessage) bool {
+	var in AgentInput
+	return json.Unmarshal(raw, &in) == nil && a.readOnly[in.SubagentType] && !in.RunInBackground
 }
 
 func (a *Agent) Name() string { return "Agent" }
@@ -83,6 +97,17 @@ func (a *Agent) Description(context.Context) (string, error) {
 	}
 	b.WriteString("The sub-agent runs to completion and returns a single final message; it cannot " +
 		"ask follow-up questions, so give it a complete, self-contained prompt. ")
+	var together []string
+	for _, t := range a.types {
+		if t.ReadOnly {
+			together = append(together, t.Name)
+		}
+	}
+	if len(together) > 0 {
+		b.WriteString("When a task has independent parts worth investigating separately, launch several " +
+			strings.Join(together, " or ") + " sub-agents in one reply: they run at the same time. Give each a " +
+			"description that names its part. Do a quick lookup yourself. ")
+	}
 	b.WriteString("Set run_in_background for independent work you do not need before your next step — " +
 		"several can run at once — then carry on: each result arrives as a message when it is done, " +
 		"so do not wait for it or poll.")

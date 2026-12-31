@@ -168,6 +168,10 @@ func (m *Model) phaseLabel() string {
 		return "cancelling"
 	case m.phase == "":
 		return "working"
+	case len(m.liveAgents) > 0:
+		// Several may be running, so no one call's name or clock is the
+		// answer; each has its own row in the panel.
+		return "waiting for " + countOf(len(m.liveAgents), "sub-agent")
 	case m.activeToolName != "":
 		return "running " + m.activeToolName + " · " + coarseDuration(m.clockNow().Sub(m.activeToolStart))
 	default:
@@ -198,7 +202,11 @@ func (m *Model) resize(w, h int) {
 }
 
 func (m *Model) introText() string {
-	return intro(m.introModel, m.introBranch, m.introTagline, skillNames(m.sess), m.keymap().Submit)
+	text := intro(m.introModel, m.introBranch, m.introTagline, skillNames(m.sess), m.keymap().Submit)
+	if m.sess != nil && m.sess.StartupTip != "" {
+		text += hintStyle.Render("  "+m.sess.StartupTip) + "\n"
+	}
+	return text
 }
 
 // View is what Bubble Tea draws: the live region. Key disambiguation (so

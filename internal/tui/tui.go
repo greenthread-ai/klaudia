@@ -67,7 +67,11 @@ type Session struct {
 	CWD         string      // working directory
 	GitBranch   string      // current git branch (may be "")
 	Agents      []AgentInfo // built-in sub-agent types, for /agents
-	ExtraDirs   []string    // additional working dirs added via /add-dir
+	// Swarm is how many sub-agents run at once, for /swarm; nil without them.
+	Swarm SwarmControl
+	// StartupTip is one line for the banner, or "".
+	StartupTip string
+	ExtraDirs  []string // additional working dirs added via /add-dir
 	// ContextWindow is the input-token limit /stats reports against; resolved
 	// at startup via api.ResolveLimits (config override > provider > model
 	// default > 0). Zero means "unknown"; /stats omits the usage ratio in that

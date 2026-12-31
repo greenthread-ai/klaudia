@@ -42,6 +42,7 @@ type Spawner struct {
 	limits     api.ModelLimits
 	spill      tools.SpillStore
 	fallbacks  []anthropic.Model
+	slots      *agentSlots // how many run at once (slots.go)
 }
 
 // SetDeferred replaces the deferred-tool set. A config reload can add or drop
@@ -235,7 +236,8 @@ func NewSpawnerWithDeferred(provider api.Provider, base *tools.Registry, model a
 	for name, ok := range deferred {
 		copyDeferred[name] = ok
 	}
-	return &Spawner{provider: provider, base: base, model: model, permission: perm, approver: approver, maxTurns: maxTurns, deferredTools: copyDeferred}
+	return &Spawner{provider: provider, base: base, model: model, permission: perm, approver: approver, maxTurns: maxTurns, deferredTools: copyDeferred,
+		slots: newAgentSlots(DefaultParallelAgents)}
 }
 
 // defaultSubagentMaxTurns bounds a sub-agent when the CLI sets no explicit
@@ -316,6 +318,21 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	if !ok {
 		return "", fmt.Errorf("unknown subagent_type %q", subagentType)
 	}
+	// Before the checkout: one made now would be stale by the time a queued
+	// sub-agent started. Sub-agents cannot start their own, so nothing holds a
+	// slot while waiting for another.
+	queued := false
+	if err := s.slots.acquire(ctx, func(limit int) {
+		queued = true
+		reportf(progress, "waiting for a free slot (%d at once)", limit)
+	}); err != nil {
+		return "", err
+	}
+	defer s.slots.release()
+	if queued {
+		reportf(progress, "starting")
+	}
+
 	childTools := s.base
 	if t.Tools != nil {
 		childTools = t.Tools(s.base)

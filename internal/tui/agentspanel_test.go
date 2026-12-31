@@ -24,7 +24,7 @@ func TestForegroundAgentsPanel(t *testing.T) {
 	m.renderEvent(agent.Event{Type: "tool_progress", ToolName: "Agent", ToolUseID: "b", Tokens: 8100})
 
 	panel := stripANSI(m.agentsPanel())
-	for _, want := range []string{"⏺ main", "◯ Explore  Read mcp.go", "12.3k tokens", "◯ general-purpose  run the tests", "8.1k tokens"} {
+	for _, want := range []string{"⏺ main", "2 sub-agents", "◯ Explore  survey the MCP code · Read mcp.go", "12.3k tokens", "◯ general-purpose  run the tests", "8.1k tokens"} {
 		if !strings.Contains(panel, want) {
 			t.Errorf("panel lacks %q:\n%s", want, panel)
 		}

@@ -5,6 +5,20 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **`/swarm`.** `/swarm <task>` has Klaudia split a task between sub-agents
+  working at once; `/swarm 8` sets how many may run for the session, and
+  `[subagents] parallel` the default (5, at most 16). In a project of 300 files
+  or more the banner mentions it, three times at most.
+
+### Fixed
+- **Read-only sub-agents launched together run together.** They ran one after
+  another, and all but the first were invisible until their turn. The limit
+  covers background sub-agents too, which had none.
+- **The sub-agent panel says what each one is for.** The task gave way to the
+  latest step as soon as there was one, so five Explore rows looked alike. The
+  status line says how many are being waited for.
+
 ## v0.10.2 — 2026-12-31
 
 ### Fixed

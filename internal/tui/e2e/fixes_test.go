@@ -246,6 +246,24 @@ func TestBackgroundAgentReportsBack(t *testing.T) {
 	}
 }
 
+// /swarm with a limit of two and three parts: every part has a row from the
+// start, two work, the third says it is waiting, and all three report.
+func TestSwarmRunsAgentsTogether(t *testing.T) {
+	env := newEnv(t)
+	tm := env.Start(t)
+	env.Prompt(t, tm, "/swarm 2 look round the building")
+	tm.WaitFor(t, "three rows, one of them waiting", 20*time.Second, func(s Snapshot) bool {
+		on := s.Screen()
+		return strings.Contains(on, "waiting for 3 sub-agents") && strings.Contains(on, "main · 3 sub-agents") &&
+			strings.Contains(on, "north wing") && strings.Contains(on, "south wing") && strings.Contains(on, "east wing") &&
+			strings.Count(on, "waiting for a free slot (2 at once)") == 1
+	})
+	snap := tm.WaitText(t, "The swarm has reported.", 30*time.Second)
+	if n := strings.Count(snap.All(), "Agent("); n != 3 {
+		t.Errorf("%d agent lines in the transcript, want 3\n%s", n, snap.All())
+	}
+}
+
 // A project's .mcp.json used to launch its servers the moment Klaudia started
 // in a fresh clone. The first turn now puts them to the user on the
 // repository-config card; the answer is remembered, and the turn goes ahead

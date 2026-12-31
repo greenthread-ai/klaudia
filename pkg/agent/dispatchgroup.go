@@ -47,7 +47,8 @@ func (l *Loop) dispatchAll(
 	for start := 0; start < len(toolUses); {
 		end := start + 1
 		if l.groupable(toolUses[start], opts, preempt) {
-			for end < len(toolUses) && l.groupable(toolUses[end], opts, preempt) {
+			for end < len(toolUses) && isAgentCall(toolUses[end]) == isAgentCall(toolUses[start]) &&
+				l.groupable(toolUses[end], opts, preempt) {
 				end++
 			}
 		}
@@ -61,7 +62,11 @@ func (l *Loop) dispatchAll(
 			start = end
 			continue
 		}
-		l.dispatchGroup(ctx, toolUses[start:end], blocks[start:end], opts, emit, reveal, fs)
+		group := l.dispatchGroup
+		if isAgentCall(toolUses[start]) {
+			group = l.dispatchAgents
+		}
+		group(ctx, toolUses[start:end], blocks[start:end], opts, emit, reveal, fs)
 		start = end
 	}
 	return blocks
@@ -85,10 +90,10 @@ func (l *Loop) groupable(tu anthropic.BetaToolUseBlock, opts Options, preempt fu
 		return false
 	}
 	tool, ok := l.tools.Lookup(tu.Name)
-	if !ok || !tools.IsConcurrencySafe(tool) {
+	raw, _ := json.Marshal(tu.Input)
+	if !ok || !tools.IsConcurrencySafeCall(tool, raw) {
 		return false
 	}
-	raw, _ := json.Marshal(tu.Input)
 	if opts.Gate != nil && permission.CurrentMode(opts.Permission) != permission.ModeBypassPermissions {
 		if opts.Gate.WouldAsk(tu.Name, raw, opts.WorkingDir) {
 			return false
@@ -122,6 +127,58 @@ func (l *Loop) dispatchGroup(
 			out[i] = l.dispatch(ctx, tu, opts, oe.emitter(i), reveal, fs)
 			oe.done(i)
 		}(i, tu)
+	}
+	wg.Wait()
+}
+
+// isAgentCall reports whether tu starts a sub-agent. Sub-agents group with
+// each other and not with quick reads, because they are shown differently.
+func isAgentCall(tu anthropic.BetaToolUseBlock) bool { return tu.Name == "Agent" }
+
+// dispatchAgents runs a group of sub-agents together. It differs from
+// dispatchGroup in two ways.
+//
+// Events go out as they happen rather than in call order. Held back, every
+// sub-agent but the first was invisible until the ones before it had finished,
+// which for minutes-long work is the whole time anyone wants to see it. The
+// calls are still announced in call order, each before the next one starts, so
+// a consumer has met every id before anything else arrives about it; results
+// are matched by id. What the model gets back is in call order as ever.
+//
+// There is no limit here: the Spawner has one, covering background sub-agents
+// too (slots.go).
+func (l *Loop) dispatchAgents(
+	ctx context.Context,
+	group []anthropic.BetaToolUseBlock,
+	out []anthropic.BetaContentBlockParamUnion,
+	opts Options,
+	emit Emitter,
+	reveal func(...string),
+	fs *failureState,
+) {
+	var wg sync.WaitGroup
+	var mu sync.Mutex // one event at a time, as every Emitter expects
+	for i, tu := range group {
+		announced := make(chan struct{})
+		var once sync.Once
+		var child Emitter
+		if emit != nil {
+			child = func(ev Event) {
+				mu.Lock()
+				emit(ev)
+				mu.Unlock()
+				once.Do(func() { close(announced) })
+			}
+		}
+		wg.Add(1)
+		go func(i int, tu anthropic.BetaToolUseBlock) {
+			defer wg.Done()
+			defer once.Do(func() { close(announced) })
+			out[i] = l.dispatch(ctx, tu, opts, child, reveal, fs)
+		}(i, tu)
+		if emit != nil {
+			<-announced
+		}
 	}
 	wg.Wait()
 }

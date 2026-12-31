@@ -130,7 +130,7 @@ func withAgentTool(base *tools.Registry, provider api.Provider, model anthropic.
 
 	infos := make([]tools.AgentTypeInfo, 0)
 	for _, t := range subagent.Builtin() {
-		infos = append(infos, tools.AgentTypeInfo{Name: t.Name, Description: t.Description})
+		infos = append(infos, tools.AgentTypeInfo{Name: t.Name, Description: t.Description, ReadOnly: t.Mode == permission.ModePlan})
 	}
 	agentTool, err := tools.NewAgent(spawner, infos)
 	if err != nil {
@@ -916,6 +916,7 @@ provider = "anthropic"
 #
 # [subagents]
 # worktree = true # a writing sub-agent gets its own git checkout (default)
+# parallel = 5    # how many sub-agents run at once (1-16); /swarm changes it for a session
 `
 
 // starterProjectConfig is what --create-config=local writes: only what a
@@ -1619,6 +1620,12 @@ func run(cmd *cobra.Command, opts *options) error {
 		subEffort = e
 	}
 	wiring.spawner.WithEffort(api.CapEffort(string(model), subEffort, maxEffort))
+	if n := cfg.Subagents.Parallel; n != 0 {
+		if n < 1 || n > agent.MaxParallelAgents {
+			return usageErrorf("[subagents] parallel: %d is not between 1 and %d", n, agent.MaxParallelAgents)
+		}
+		wiring.spawner.SetParallel(n)
+	}
 	// The child runs the parent's model, so it gets the parent's resolved
 	// sizing rather than re-deriving it from the offline table — otherwise a
 	// provider-reported cap or a maxTokens override is lost on exactly the
@@ -1869,6 +1876,8 @@ func run(cmd *cobra.Command, opts *options) error {
 			CWD:                 cwd,
 			GitBranch:           gitBranch(cwd),
 			Agents:              tuiAgents(),
+			Swarm:               wiring.spawner,
+			StartupTip:          swarmTip(cwd, session.ConfigRoot(), wiring.spawner.Parallel()),
 			ContextWindow:       limits.ContextWindow,
 			ContextWindowSource: limits.ContextSource,
 			MaxTokens:           limits.MaxOutputTokens,
