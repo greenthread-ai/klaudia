@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.10.2 — 2026-12-31
+
 ### Fixed
 - **The step list keeps up with the work.** Klaudia now reminds the model when
   steps are open and the list has gone 20 rounds of tool calls without an
