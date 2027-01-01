@@ -5,7 +5,17 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **The model can stop a background sub-agent** with `KillShell agent_N`, for
+  runs its conversation started. The run still reports, as stopped, with what
+  it had.
+
 ### Fixed
+- **A goal or plan round gives the model each background sub-agent's result
+  as it finishes**, not after the last one: three results had sat for up to
+  seven minutes behind a fourth. Results that land within a couple of seconds
+  of each other go in one request, and the round still stays open until every
+  sub-agent has reported. At `--max-turns` it still waits for all of them.
 - **Work from a sub-agent in a project that is a subdirectory of its
   repository is no longer lost.** Its changes were applied from the
   subdirectory, where `git apply` skips every path outside it without an

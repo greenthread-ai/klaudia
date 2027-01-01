@@ -907,10 +907,12 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			// Final (tool-less) answer: structurally fine on its own, record now.
 			rec("assistant", assistant)
 			if !halted && !wrapUp {
-				// Not while sub-agents it started are still at work: it waits,
-				// and their results — or what the user sends meanwhile — are
-				// the next request (steer, at the top).
-				more, in, err := awaitClaimed(ctx, claim, opts, emit)
+				// Not while sub-agents it started are still at work: it waits
+				// for the next of them, and that result (with any that land
+				// close behind it) — or what the user sends meanwhile — is the
+				// next request (steer, at the top). A reply to it with no tool
+				// calls comes back here while any are still going.
+				more, in, err := awaitClaimed(ctx, claim, opts, emit, false)
 				if err != nil {
 					res.Messages = messages
 					return res, err
@@ -1031,10 +1033,12 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			// No request is left to hand the model its sub-agents' results,
 			// but the run still does not end under them: they are waited for
 			// and recorded, so the conversation carries them forward — and so
-			// does anything the user sends during the wait.
+			// does anything the user sends during the wait. All of them
+			// (untilIdle): a partial result here would have no request to
+			// go in, so the round wait's hand-over-each-one does not apply.
 			if !halted {
 				for {
-					more, in, err := awaitClaimed(ctx, claim, opts, emit)
+					more, in, err := awaitClaimed(ctx, claim, opts, emit, true)
 					if err != nil {
 						res.Messages = messages
 						return res, err

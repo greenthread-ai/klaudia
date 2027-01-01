@@ -94,6 +94,11 @@ func TestSwarmPrompts(t *testing.T) {
 				has("no two sub-agents touch the same files")
 				has("do not poll or sleep")
 				has("until every sub-agent has reported")
+				has("as its sub-agent finishes")
+				has("Check each result as it lands")
+				has("KillShell")
+				has("agent_N")
+				has("has not reported")
 				has("resolve any merge conflict")
 			} else {
 				has("without run_in_background")

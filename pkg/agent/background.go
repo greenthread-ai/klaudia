@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"time"
@@ -140,6 +141,10 @@ type BackgroundClaim struct {
 	done     []BackgroundTask // finished, not yet taken; guarded by b.mu
 	released bool             // guarded by b.mu
 	wake     chan struct{}
+	// announced is the last waiting notice awaitClaimed emitted, so going
+	// back to the wait with the same runs going does not repeat it. Only
+	// the turn's own goroutine touches it.
+	announced string
 }
 
 // Claim starts a hold on the runs started through it.
@@ -215,6 +220,36 @@ func (c *BackgroundClaim) waitFor(ctx context.Context, d time.Duration) (idle bo
 	}
 }
 
+// waitReady blocks until a claimed run has finished and not been taken, no
+// claimed run is still going (ready, either way), d has passed, or ctx ends
+// (its error). It is the round's wait: each result is handed over as it
+// lands, rather than after the last of its siblings.
+func (c *BackgroundClaim) waitReady(ctx context.Context, d time.Duration) (ready bool, err error) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
+		c.b.mu.Lock()
+		ready := c.running == 0 || len(c.done) > 0
+		c.b.mu.Unlock()
+		if ready {
+			return true, nil
+		}
+		select {
+		case <-c.wake:
+		case <-timer.C:
+			return false, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// Stop cancels a running task of the claim's runner by id, as Background.Stop
+// does: a claimed one still reports to the claim, status "stopped" with what
+// it had, so the round that is waiting for it hears it ended. It implements
+// tool.BackgroundStopper, which is how the lead stops a stuck sub-agent.
+func (c *BackgroundClaim) Stop(id string) bool { return c.b.Stop(id) }
+
 // Release ends the hold: runs still going report to the owner's onDone when
 // they finish, and any finished but not taken are handed to it now. Runs
 // started through the claim after Release are not held. Safe to call twice.
@@ -263,7 +298,8 @@ func (b *Background) Running() int {
 	return n
 }
 
-// Stop cancels a running task by id; onDone still fires, with the error.
+// Stop cancels a running task by id; onDone (or the claim holding it) still
+// hears it, with the error. It implements tool.BackgroundStopper.
 func (b *Background) Stop(id string) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -283,7 +319,7 @@ func (t BackgroundTask) Notice() string {
 	body := t.Result
 	if t.Err != nil {
 		status = "failed"
-		if t.Err == context.Canceled {
+		if errors.Is(t.Err, context.Canceled) {
 			status = "stopped"
 		}
 		body = t.Err.Error()

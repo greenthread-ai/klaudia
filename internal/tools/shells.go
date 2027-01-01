@@ -193,8 +193,11 @@ func filterLines(s, pattern string) string {
 
 // --- KillShell tool ---
 
+// agentIDPattern is the id Agent's run_in_background returns (agent.Background).
+var agentIDPattern = regexp.MustCompile(`^agent_[0-9]+$`)
+
 type KillShellInput struct {
-	ShellID string `json:"shell_id" jsonschema:"description=The background job's id (e.g. bash_1) or name (e.g. dev) to stop"`
+	ShellID string `json:"shell_id" jsonschema:"description=The background job's id (e.g. bash_1) or name (e.g. dev) to stop — or a background sub-agent's id (e.g. agent_2) started by the Agent tool in this conversation"`
 }
 
 type KillShell struct {
@@ -214,7 +217,9 @@ func (t *KillShell) Name() string { return "KillShell" }
 
 func (t *KillShell) Description(context.Context) (string, error) {
 	return "Stop a background job started by Bash with run_in_background, by id or name. " +
-		"Stops the whole process group, so a wrapper script's children go too.", nil
+		"Stops the whole process group, so a wrapper script's children go too. " +
+		"Also stops a background sub-agent this conversation started with the Agent tool, by its id (agent_N): " +
+		"it still reports, as stopped with whatever it had done, so its result arrives like any other.", nil
 }
 
 func (t *KillShell) InputSchema() json.RawMessage { return t.schema.Raw }
@@ -241,10 +246,23 @@ func (t *KillShell) CheckPermissions(pctx permission.Context, _ permission.Permi
 	return allowAlways(pctx) // stopping a shell we already started
 }
 
-func (t *KillShell) Execute(_ context.Context, _ Context, raw json.RawMessage) ([]Result, error) {
+func (t *KillShell) Execute(_ context.Context, tctx Context, raw json.RawMessage) ([]Result, error) {
 	var in KillShellInput
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return nil, err
+	}
+	id := strings.TrimSpace(in.ShellID)
+	// A sub-agent id goes to the conversation's background runner — only
+	// that runner's runs, so a tool cannot reach another session's. A shell
+	// job named like one (a user's "agent_1") is still found below.
+	if agentIDPattern.MatchString(id) {
+		if stopper, ok := tctx.Background.(tool.BackgroundStopper); ok && stopper.Stop(id) {
+			return []Result{{Content: fmt.Sprintf("Stopped background sub-agent %s. Its result follows as status \"stopped\", with whatever it had done.", id)}}, nil
+		}
+		if t.shells == nil || !t.shells.Kill(id) {
+			return []Result{{Content: fmt.Sprintf("No background sub-agent %s is running in this conversation — it may already have reported.", id), IsError: true}}, nil
+		}
+		return []Result{{Content: fmt.Sprintf("Stopped job %s.", id)}}, nil
 	}
 	if t.shells == nil {
 		return []Result{{Content: "background jobs are not available", IsError: true}}, nil

@@ -90,3 +90,12 @@ func (t turnBackground) Start(label string, work func(ctx context.Context, progr
 		return work(withSpendLedger(ctx, t.ledger), progress)
 	})
 }
+
+// Stop passes through to the runner underneath, when it can stop a run, so
+// wrapping it for the ledger does not take tool.BackgroundStopper away.
+func (t turnBackground) Stop(id string) bool {
+	if s, ok := t.inner.(interface{ Stop(id string) bool }); ok {
+		return s.Stop(id)
+	}
+	return false
+}

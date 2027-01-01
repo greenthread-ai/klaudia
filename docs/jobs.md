@@ -55,7 +55,12 @@ input counts what is up (`2 jobs`), so a server you forgot about is visible
 without asking.
 
 The model has the same reach through `Jobs`, `BashOutput`, `RestartJob` and
-`KillShell`.
+`KillShell`. `KillShell` also stops a background sub-agent: an `agent_N` id
+goes to the conversation's background runner (`tool.BackgroundStopper`), which
+reaches only runs this conversation started; if nothing is running under that
+id it falls back to the shell store, so a job named `agent_1` is still found. A
+stopped sub-agent reports "stopped" with its partial result, as after
+`/stopjob`.
 
 ### Restart, not kill-and-start
 

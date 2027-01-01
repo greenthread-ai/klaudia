@@ -124,12 +124,21 @@ cleared when it ends); the headless `--loop` and `-p` always answer yes.
   owner's `onDone` is decided under the runner's lock, so neither both nor
   neither get it. When the predicate says no at the end, the claim is released
   and the runs report through the owner as if never held.
-- **Delivery.** A run that finishes while the round works goes in at the next
-  poll point, with the same `<background-agent>` framing a frontend uses. A
-  reply with no tool calls while some are still going does not end the turn:
-  the loop emits a notice ("waiting for 2 background sub-agents…"), waits, and
-  makes the next request with their results. At `--max-turns` they are waited
-  for and recorded, with no request left to read them.
+- **Delivery, as each one finishes.** A run that finishes while the round
+  works goes in at the next poll point, with the same `<background-agent>`
+  framing a frontend uses. A reply with no tool calls while some are still
+  going does not end the turn: the loop emits a notice naming the ones still
+  running, waits for the **first** to finish, and makes the next request with
+  its result — the rest keep working. Until this, that wait was for the last
+  of them: measured, three results sat for up to seven minutes behind a
+  fourth, where the model could have checked them. Results that land together
+  share one request: after the first arrival the wait collects for
+  `awaitCoalesce` (2 s), or until nothing is left running, so three siblings
+  finishing at once cost one request, not three. The round still ends only
+  when every claimed run has reported; the notice is repeated only when the
+  set still running changes. At `--max-turns` there is no request left to
+  carry a partial set, so that wait is still for all of them before they are
+  recorded (`awaitClaimed`'s `untilIdle`).
 - **The user is heard during the wait.** Something typed while the round
   waits goes to the model within `awaitPoll` (250 ms — `Interject` is a poll,
   not a signal), as its own request; the round does not end, and if the reply
@@ -142,6 +151,12 @@ cleared when it ends); the headless `--loop` and `-p` always answer yes.
   through the owner's route as before (`/stopjob agent_N` stops one). A user
   halt skips the wait the same way. Stopping the loop is not stopping its
   sub-agents: they are in worktrees, and their work merges when they finish.
+  The model can stop one too: `KillShell` takes an `agent_N` id for a run this
+  conversation started (`tool.BackgroundStopper`, `pkg/tool/stopper.go`). A
+  stopped run still reports, as "stopped" with what it had, so the round's
+  accounting holds and its step stays unticked. The swarm prompts tell the
+  lead to check each result as it lands, stop one that is stuck, and tick or
+  commit nothing whose sub-agent has not reported.
 - Ordinary interactive turns answer no, and keep talking while a background
   sub-agent works.
 
@@ -242,4 +257,4 @@ a person must queue its questions before it is given to a `Spawner`.
 
 - A cheaper model for research sub-agents.
 - Opening or stopping one foreground sub-agent from the panel. `/stopjob
-  agent_N` stops a background one.
+  agent_N` (or the model's `KillShell agent_N`) stops a background one.

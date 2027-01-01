@@ -21,8 +21,9 @@ type Swarm struct {
 // repository, keep the spec's Progress section, the completion rule — is the
 // single-step prompt's; only the choice of work and how it is carried out
 // differ. The round still verifies and commits once, after every sub-agent
-// has reported: the loop delivers background results before a round can end,
-// so the model is told not to poll for them.
+// has reported: the loop delivers each background result as it lands and
+// keeps the round open until the last one, so the model is told to check
+// each as it arrives, to stop a stuck one, and not to poll for them.
 func SwarmIterationPrompt(specPath string, s Swarm) string {
 	if s.Parallel < 2 {
 		return IterationPrompt(specPath)
@@ -36,12 +37,12 @@ func SwarmIterationPrompt(specPath string, s Swarm) string {
 
 	var work string
 	if s.Worktrees {
-		work = delegate(s.Parallel) +
-			"Then wait. Do not update " + specPath + ", tick anything, or commit until every sub-agent " +
-			"has reported. " + deliveredNote +
-			"When they have all reported, check each result and resolve any merge conflict. Then " + verify +
-			"Then " + record + "A step whose sub-agent failed stays unticked, and the Progress section says " +
-			"what went wrong. " + commit
+		work = delegate(s.Parallel) + deliveredNote +
+			"Do not tick a step for work whose sub-agent has not reported, and do not update " + specPath +
+			" or commit until every sub-agent has reported. " +
+			"When they have all reported, resolve any merge conflict. Then " + verify +
+			"Then " + record + "A step whose sub-agent failed or was stopped stays unticked, and the Progress " +
+			"section says what went wrong. " + commit
 	} else {
 		work = readOnly +
 			"When the changes are in, " + verify + "Then " + record + commit
@@ -72,11 +73,11 @@ func PlanSwarmIterationPrompt(planPath string, s Swarm) string {
 
 	var work string
 	if s.Worktrees {
-		work = delegate(s.Parallel) +
-			"Then wait. Do not mark anything completed or commit until every sub-agent has reported. " +
-			deliveredNote +
-			"When they have all reported, check each result and resolve any merge conflict. Then " + verify +
-			"Then " + record + "A step whose sub-agent failed stays not completed. " + commit
+		work = delegate(s.Parallel) + deliveredNote +
+			"Do not mark a step completed for work whose sub-agent has not reported, and do not commit " +
+			"until every sub-agent has reported. " +
+			"When they have all reported, resolve any merge conflict. Then " + verify +
+			"Then " + record + "A step whose sub-agent failed or was stopped stays not completed. " + commit
 	} else {
 		work = readOnly +
 			"When the changes are in, " + verify + "Then " + record + commit
@@ -110,9 +111,17 @@ func delegate(n int) string {
 		"merge conflict is reported in its result.\n\n"
 }
 
-// deliveredNote tells the model the loop hands it background results itself.
-const deliveredNote = "Their results are delivered to you as messages before the round can end, so do " +
-	"not poll or sleep.\n\n"
+// deliveredNote tells the model the loop hands it background results itself,
+// one as each sub-agent finishes (several in one message when they finish
+// together), and that the round stays open until the last has reported — so
+// it checks each as it lands, stops a stuck one, and neither polls nor ends
+// the round early.
+const deliveredNote = "Then wait for their results. Each is delivered to you as a message as its " +
+	"sub-agent finishes, while the others are still working, and the round stays open until every " +
+	"sub-agent has reported, so do not poll or sleep. Check each result as it lands: read what the " +
+	"sub-agent changed and run its part's checks. If one is stuck — going in circles, or far past what " +
+	"its step should take — stop it with KillShell and its agent id (agent_N); it then reports as " +
+	"stopped, with whatever it had done.\n\n"
 
 // readOnly is the round without worktrees: parallel reading, serial edits.
 const readOnly = "Sub-agents would all share this one working tree, so do not give them changes to make. " +
