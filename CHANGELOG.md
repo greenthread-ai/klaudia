@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.12.0 — 2027-01-01
+
 ### Added
 - **Swarm mode: `/swarm on` and `/swarm off`.** While it is on, Klaudia splits
   any request that divides between sub-agents, in plan mode for the research as
