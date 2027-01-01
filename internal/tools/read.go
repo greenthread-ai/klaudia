@@ -274,6 +274,9 @@ func numbered(src io.Reader, skip, first, limit int, whole bool) ([]Result, erro
 		}
 	}
 
+	if emitted == 0 && whole && read > 0 {
+		return []Result{{Content: fmt.Sprintf("<offset %d is past the end: the file has %d line(s)>", skip+1, read)}}, nil
+	}
 	if emitted == 0 {
 		return []Result{{Content: "<file is empty or offset is past end of file>"}}, nil
 	}

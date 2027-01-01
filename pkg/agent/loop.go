@@ -450,6 +450,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	// to report it, and the panel would show the step before until the user
 	// typed again.
 	defer announcePlan(opts.Plan, emit, &plans)
+	wrapUp := false // a sub-agent out of turns is on its one request to report
 	for {
 		res.NumTurns++
 
@@ -734,7 +735,17 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			res.Messages = messages
 			if halted {
 				res.StopReason = "user_halt"
+			} else if wrapUp {
+				res.StopReason = "max_turns"
 			}
+			return res, nil
+		}
+		if wrapUp {
+			// It was told not to call tools and did. What it wrote beside the
+			// calls is the report.
+			rec("assistant", assistant)
+			res.StopReason = "max_turns"
+			res.Messages = messages
 			return res, nil
 		}
 		if halted {
@@ -782,7 +793,13 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// A tool can change the mode (approving a plan does), so the next
 		// request is told here, in the message carrying the results.
 		tellMode(messages, &toolResultMsg, permission.CurrentMode(opts.Permission))
-		tellStaleSteps(messages, &toolResultMsg, opts.Plan)
+		outOfTurns := opts.MaxTurns > 0 && res.NumTurns >= opts.MaxTurns
+		wrapUp = outOfTurns && opts.SubAgent
+		if wrapUp {
+			tellOutOfTurns(&toolResultMsg, opts.MaxTurns)
+		} else {
+			tellStaleSteps(messages, &toolResultMsg, opts.Plan)
+		}
 		messages = append(messages, toolResultMsg)
 
 		// Now persist BOTH back-to-back. The window for process termination
@@ -813,7 +830,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			res.StopReason = "user_halt"
 		}
 
-		if opts.MaxTurns > 0 && res.NumTurns >= opts.MaxTurns {
+		if outOfTurns && !wrapUp {
 			res.StopReason = "max_turns"
 			res.Messages = messages
 			return res, nil

@@ -5,6 +5,42 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **`/swarm`.** `/swarm <task>` has Klaudia split a task between sub-agents
+  working at once; `/swarm 8` sets how many may run for the session, and
+  `[subagents] parallel` the default (5, at most 16). In a project of 300 files
+  or more the banner mentions it, three times at most.
+
+### Fixed
+- **Read-only sub-agents launched together run together.** They ran one after
+  another, and all but the first were invisible until their turn. The limit
+  covers background sub-agents too, which had none.
+- **The sub-agent panel says what each one is for.** The task gave way to the
+  latest step as soon as there was one, so five Explore rows looked alike. The
+  status line says how many are being waited for.
+- **Closing the terminal ends Klaudia.** Where the hang-up signal went to
+  another process (under `login`, for one) it carried on unseen, still spending
+  tokens. Where the signal did arrive, Klaudia died on the spot and skipped
+  stopping its background jobs.
+- **Resuming a fork keeps what came before it.** `--fork-session` recorded only
+  what was said after the fork.
+- **A rewind survives a resume.** In a session that had never been compacted,
+  with `--full`, or loaded over ACP, the rewound turns came back.
+- **The line you type on stays visible on a short terminal** when sub-agents or
+  jobs are listed under it.
+- **OpenAI-compatible: errors sent inside a stream are reported**, so a context
+  overflow there leads to compaction, and failed tool calls are marked as failed.
+- **OpenAI-compatible: images from tools go in a user message.** Chat
+  Completions takes only text in a tool message. Images attached to a user
+  message were dropped, and are now sent.
+- **A sub-agent that runs out of turns still reports.** It gets one more reply
+  to say what it found; it used to be cut off, often with nothing to show. Its
+  usage also says how much input was read from cache.
+- **Tool messages a model can act on.** Glob takes an absolute pattern and says
+  when a directory does not exist; Edit gives the lines that nearly or
+  repeatedly match; Read gives the file's length when the offset is past it;
+  Grep explains the regex dialect; an unknown sub-agent type lists the real ones.
+
 ## v0.10.2 — 2026-12-31
 
 ### Fixed

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -33,6 +34,28 @@ type oaChunk struct {
 		PromptTokens     int64 `json:"prompt_tokens"`
 		CompletionTokens int64 `json:"completion_tokens"`
 	} `json:"usage"`
+	// Error is how a gateway reports a failure after it has answered 200. It
+	// was ignored, so a refused request read as a cut-off or an empty reply,
+	// and a context overflow never led to compaction.
+	Error json.RawMessage `json:"error"`
+}
+
+// streamError turns an error event into the error a non-2xx response would
+// have been, or nil. The status is the event's own code when that is one.
+func (c oaChunk) streamError(data string) error {
+	if len(c.Error) == 0 || string(c.Error) == "null" {
+		return nil
+	}
+	var e struct {
+		Code json.Number `json:"code"`
+	}
+	status := http.StatusInternalServerError
+	if json.Unmarshal(c.Error, &e) == nil {
+		if n, err := e.Code.Int64(); err == nil && n >= 400 && n < 600 {
+			status = int(n)
+		}
+	}
+	return &OpenAIError{StatusCode: status, Body: data}
 }
 
 // toolAccum accumulates a streamed tool call across delta fragments.
@@ -95,6 +118,7 @@ func (p *OpenAIProvider) consumeStream(body io.Reader, model string, sink Stream
 	}
 
 	sawDone := false
+	var failed error
 	for sc.Scan() {
 		if onActivity != nil {
 			onActivity() // a line arrived — reset the idle watchdog
@@ -112,6 +136,9 @@ func (p *OpenAIProvider) consumeStream(body io.Reader, model string, sink Stream
 		var chunk oaChunk
 		if json.Unmarshal([]byte(data), &chunk) != nil {
 			continue
+		}
+		if failed = chunk.streamError(data); failed != nil {
+			break
 		}
 		if chunk.Usage != nil {
 			inTok, outTok = chunk.Usage.PromptTokens, chunk.Usage.CompletionTokens
@@ -147,7 +174,10 @@ func (p *OpenAIProvider) consumeStream(body io.Reader, model string, sink Stream
 			}
 		}
 	}
-	if err := sc.Err(); err != nil {
+	if failed == nil {
+		failed = sc.Err()
+	}
+	if err := failed; err != nil {
 		// Hand back the text already shown so the caller can keep it in the
 		// history. Tool calls are dropped: their arguments may be incomplete.
 		if text.Len() == 0 {

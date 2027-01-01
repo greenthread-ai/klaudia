@@ -78,6 +78,7 @@ type aBlock struct {
 	ToolUseID string          `json:"tool_use_id,omitempty"` // tool_result
 	Content   json.RawMessage `json:"content,omitempty"`     // tool_result (string or blocks)
 	Source    json.RawMessage `json:"source,omitempty"`      // image
+	IsError   bool            `json:"is_error,omitempty"`    // tool_result
 }
 
 // --- OpenAI Chat Completions shapes ---
@@ -289,6 +290,7 @@ func translateMessage(m aMsg) []oaMessage {
 	var text strings.Builder
 	var toolCalls []oaToolCall
 	var toolResults []oaMessage
+	var images []oaContentPart
 
 	for _, b := range m.Content {
 		switch b.Type {
@@ -313,11 +315,24 @@ func translateMessage(m aMsg) []oaMessage {
 			}
 			toolCalls = append(toolCalls, tc)
 		case "tool_result":
+			content, shown := toolResultContent(b.Content)
+			if len(shown) > 0 {
+				// Say which call each image answers, now that it is apart from it.
+				images = append(images, oaContentPart{Type: "text", Text: "[Image returned by tool call " + b.ToolUseID + "]"})
+				images = append(images, shown...)
+				if content == "" {
+					content = "[The image is in the next message.]"
+				}
+			}
 			toolResults = append(toolResults, oaMessage{
 				Role:       "tool",
 				ToolCallID: b.ToolUseID,
-				Content:    toolResultContent(b.Content),
+				Content:    markToolError(content, b.IsError),
 			})
+		case "image":
+			if p, ok := imagePart(b); ok {
+				images = append(images, p)
+			}
 		}
 	}
 
@@ -331,59 +346,57 @@ func translateMessage(m aMsg) []oaMessage {
 		// user sent alongside them (a steering message delivered after a
 		// tool batch) placed in between made the conversation invalid.
 		msgs = append(msgs, toolResults...)
-		if text.Len() > 0 {
+		if len(images) > 0 {
+			// Tools' images follow in a user message, the one role that may
+			// carry them.
+			if text.Len() > 0 {
+				images = append(images, oaContentPart{Type: "text", Text: text.String()})
+			}
+			msgs = append(msgs, oaMessage{Role: "user", Content: images})
+		} else if text.Len() > 0 {
 			msgs = append(msgs, oaMessage{Role: "user", Content: text.String()})
 		}
 	}
 	return msgs
 }
 
-// toolResultContent extracts text and image blocks from an Anthropic tool_result
-// content field. Image blocks become OpenAI image_url parts using data URLs.
-func toolResultContent(raw json.RawMessage) any {
+// markToolError says in the text that a tool call failed. Chat Completions has
+// no is_error, so a refusal or a failure used to arrive looking like a result.
+func markToolError(content string, failed bool) string {
+	if failed {
+		return "[tool error] " + content
+	}
+	return content
+}
+
+// toolResultContent splits an Anthropic tool_result's content into its text and
+// its images. They travel separately because Chat Completions takes only text
+// in a role:"tool" message.
+func toolResultContent(raw json.RawMessage) (string, []oaContentPart) {
 	if len(raw) == 0 {
-		return ""
+		return "", nil
 	}
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
-		return s
+		return s, nil
 	}
 	var blocks []aBlock
 	if json.Unmarshal(raw, &blocks) != nil {
-		return ""
+		return "", nil
 	}
-
-	parts := make([]oaContentPart, 0, len(blocks))
 	var text strings.Builder
-	hasImage := false
-	flushText := func() {
-		if text.Len() == 0 {
-			return
-		}
-		parts = append(parts, oaContentPart{Type: "text", Text: text.String()})
-		text.Reset()
-	}
+	var images []oaContentPart
 	for _, blk := range blocks {
 		switch blk.Type {
 		case "text":
 			text.WriteString(blk.Text)
 		case "image":
-			flushText()
 			if p, ok := imagePart(blk); ok {
-				parts = append(parts, p)
-				hasImage = true
+				images = append(images, p)
 			}
 		}
 	}
-	flushText()
-	if !hasImage {
-		var b strings.Builder
-		for _, p := range parts {
-			b.WriteString(p.Text)
-		}
-		return b.String()
-	}
-	return parts
+	return text.String(), images
 }
 
 func imagePart(blk aBlock) (oaContentPart, bool) {

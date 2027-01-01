@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -192,6 +193,10 @@ func globMatch(pat, s string) bool {
 	return strings.HasSuffix(s, parts[len(parts)-1])
 }
 
+// DefaultParallelAgents mirrors agent.DefaultParallelAgents, which this package
+// is too low to import; a test in internal/cli keeps them equal.
+const DefaultParallelAgents = 5
+
 // Subagents configures sub-agent execution.
 type Subagents struct {
 	// Worktree gives a sub-agent that can write its own git checkout, applied
@@ -212,6 +217,10 @@ type Subagents struct {
 	// because a quieter sub-agent is a quality trade that should be made
 	// deliberately rather than inherited from a default nobody chose.
 	Effort string `toml:"effort,omitempty"`
+	// Parallel is how many sub-agents run at once, foreground and background
+	// together. 0 is unset. A project may lower it, not raise it: each one
+	// spends the user's tokens (projectSafe).
+	Parallel int `toml:"parallel,omitempty"`
 }
 
 // SubagentWorktrees resolves the default: on unless the config says otherwise.
@@ -468,6 +477,14 @@ func projectSafe(p Config, user Config, ignored *[]string) Config {
 		}
 		s.Egress = both // empty: nothing in common, so the user's list stands
 	}
+	allowed := user.Subagents.Parallel
+	if allowed == 0 {
+		allowed = DefaultParallelAgents
+	}
+	if p.Subagents.Parallel > allowed {
+		drop("subagents.parallel = "+strconv.Itoa(p.Subagents.Parallel), "a project may lower how many sub-agents run at once, not raise it")
+		p.Subagents.Parallel = 0
+	}
 	b := &p.Browser
 	if b.ChromePath != "" || b.RemoteURL != "" || b.UserDataDir != "" {
 		drop("browser.chromePath/remoteUrl/userDataDir", "they choose the program run, where browsing goes, or which profile and cookies it uses")
@@ -659,6 +676,9 @@ func merge(dst *Config, src Config) {
 	}
 	if src.Subagents.Effort != "" {
 		dst.Subagents.Effort = src.Subagents.Effort
+	}
+	if src.Subagents.Parallel != 0 {
+		dst.Subagents.Parallel = src.Subagents.Parallel
 	}
 	// Disabled LSP languages accumulate (union of home + project).
 	dst.LSP.Disabled = append(dst.LSP.Disabled, src.LSP.Disabled...)

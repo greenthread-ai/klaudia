@@ -42,6 +42,7 @@ type Spawner struct {
 	limits     api.ModelLimits
 	spill      tools.SpillStore
 	fallbacks  []anthropic.Model
+	slots      *agentSlots // how many run at once (slots.go)
 }
 
 // SetDeferred replaces the deferred-tool set. A config reload can add or drop
@@ -235,7 +236,8 @@ func NewSpawnerWithDeferred(provider api.Provider, base *tools.Registry, model a
 	for name, ok := range deferred {
 		copyDeferred[name] = ok
 	}
-	return &Spawner{provider: provider, base: base, model: model, permission: perm, approver: approver, maxTurns: maxTurns, deferredTools: copyDeferred}
+	return &Spawner{provider: provider, base: base, model: model, permission: perm, approver: approver, maxTurns: maxTurns, deferredTools: copyDeferred,
+		slots: newAgentSlots(DefaultParallelAgents)}
 }
 
 // defaultSubagentMaxTurns bounds a sub-agent when the CLI sets no explicit
@@ -316,6 +318,21 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	if !ok {
 		return "", fmt.Errorf("unknown subagent_type %q", subagentType)
 	}
+	// Before the checkout: one made now would be stale by the time a queued
+	// sub-agent started. Sub-agents cannot start their own, so nothing holds a
+	// slot while waiting for another.
+	queued := false
+	if err := s.slots.acquire(ctx, func(limit int) {
+		queued = true
+		reportf(progress, "waiting for a free slot (%d at once)", limit)
+	}); err != nil {
+		return "", err
+	}
+	defer s.slots.release()
+	if queued {
+		reportf(progress, "starting")
+	}
+
 	childTools := s.base
 	if t.Tools != nil {
 		childTools = t.Tools(s.base)
@@ -457,7 +474,7 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	// Say so rather than passing back a truncated answer as if it were complete.
 	if res.StopReason == "max_turns" {
 		note := fmt.Sprintf("[Sub-agent stopped at its %d-turn limit before finishing. "+
-			"The result below may be incomplete.]", maxTurns)
+			"Its report below may be incomplete.]", maxTurns)
 		if text == "" {
 			return note + usage, nil
 		}
@@ -469,12 +486,14 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 // subagentUsage renders what a sub-agent run cost, appended to its result as
 // Claude Code appends one to a Task result, so the parent (and the user
 // reading the tool result) can see how much work a delegation took. Input
-// counts every prompt token the child sent, cached or not, over its turns.
+// counts every prompt token the child sent over its turns, and the cached part
+// is given as well: it is most of a long run and costs far less, so the total
+// alone makes a sub-agent look dearer than it was.
 // (From PR #75.)
 func subagentUsage(res Result, elapsed time.Duration) string {
 	in := res.InputTokens + res.CacheReadInputTokens + res.CacheCreationInputTokens
-	return fmt.Sprintf("\n\n<usage>turns: %d\ninput_tokens: %d\noutput_tokens: %d\nduration_ms: %d</usage>",
-		res.NumTurns, in, res.OutputTokens, elapsed.Milliseconds())
+	return fmt.Sprintf("\n\n<usage>turns: %d\ninput_tokens: %d (%d read from cache)\noutput_tokens: %d\nduration_ms: %d</usage>",
+		res.NumTurns, in, res.CacheReadInputTokens, res.OutputTokens, elapsed.Milliseconds())
 }
 
 // worktreeCleanupTimeout bounds adoption and removal. Both are a handful of git

@@ -46,6 +46,7 @@ var commandList = []cmdInfo{
 	{"/status", "", "Show the current session settings"},
 	{"/config", "", "Show resolved provider/model/sandbox settings"},
 	{"/agents", "", "List available sub-agent types"},
+	{"/swarm", "[n] [task]", "Split a task between sub-agents working at once; a number alone sets how many"},
 	{"/context", "", "Show what Klaudia has in context: pinned, changed, active, recently inspected"},
 	{"/pin", "[path]", "Keep a file in context every turn (survives compaction)"},
 	{"/unpin", "<path>", "Stop pinning a file"},
@@ -103,7 +104,7 @@ var commandGroups = []struct {
 	names []string
 }{
 	{"Session", []string{"/model", "/effort", "/mode", "/theme", "/status", "/stats", "/config", "/compact", "/clear", "/export", "/quit", "/help"}},
-	{"Work", []string{"/plan", "/goal", "/stop", "/changes", "/diff", "/undo", "/rewind", "/commit"}},
+	{"Work", []string{"/plan", "/goal", "/swarm", "/stop", "/changes", "/diff", "/undo", "/rewind", "/commit"}},
 	{"Context", []string{"/context", "/pin", "/unpin", "/forget", "/add-dir", "/memory"}},
 	{"Shell", []string{"!<command>", "/jobs", "/logs", "/restart", "/stopjob"}},
 	{"Find", []string{"/search", "/outline", "/show", "/errors", "/last", "/copy", "/open"}},
@@ -430,6 +431,8 @@ func (m *Model) handleSlash(input string) (tea.Model, tea.Cmd) {
 			m.sess.Goal = strings.Join(args, " ")
 			m.appendLine(bannerStyle.Render("Standing goal set; it will be re-stated each turn:\n" + m.sess.Goal))
 		}
+	case "/swarm":
+		return m, m.swarmCommand(args)
 	case "/memory":
 		// Memory is always an interface value; headless mode gets memory.Disabled()
 		// which returns "" for reads and ErrDisabled for writes.

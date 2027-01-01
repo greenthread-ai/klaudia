@@ -294,6 +294,18 @@ func defaultScript(prompt string, step int) Reply {
 	if strings.Contains(prompt, "<background-agent") {
 		return Reply{Text: "Got the background result."}
 	}
+	// /swarm <task>: three read-only sub-agents in one reply.
+	if strings.Contains(prompt, "with a swarm of sub-agents") {
+		if step > 0 {
+			return Reply{Text: "The swarm has reported."}
+		}
+		var calls []ToolCall
+		for _, part := range []string{"north wing", "south wing", "east wing"} {
+			calls = append(calls, ToolCall{"Agent", map[string]any{
+				"description": part, "subagent_type": "Explore", "prompt": "childtask: " + part}})
+		}
+		return Reply{Calls: calls}
+	}
 	// A plan run's prompts: finish the open step, then confirm on review.
 	if strings.Contains(prompt, "Continue the plan the user approved") {
 		if step == 0 {
