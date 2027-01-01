@@ -86,6 +86,12 @@ type Planner interface {
 type Context struct {
 	// WorkingDir is the resolved cwd the tool operates relative to.
 	WorkingDir string
+	// WorkspaceRoot, when set, is a directory tree wider than WorkingDir that
+	// the run works in and may write to: a sub-agent's whole checkout when
+	// its project is a subdirectory of it, so it starts at the project's
+	// place but can still reach the rest. A sandbox adds it to its write
+	// roots.
+	WorkspaceRoot string
 	// Ask, if non-nil, lets interactive tools (AskUserQuestion) prompt the user.
 	Ask Asker
 	// Plan, if non-nil, handles ExitPlanMode approval.

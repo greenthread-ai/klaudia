@@ -191,6 +191,24 @@ the project's place in the checkout and `Rewrite` maps it back. `Ignored`
 resolves a path before asking git, because one spelled through such a link
 is outside the repository as git sees it.
 
+The child starts at the project's place in its checkout (`Tree.WorkDir`,
+`startDir` in the spawner), fresh or resumed, so a relative path from the
+lead names the same file in both. Before, it started at the checkout's top,
+where `made.txt` meant the repository's top and `../x` left the checkout
+altogether. The whole checkout is still its workspace. Its tools get it as
+`tool.Context.WorkspaceRoot`, and Bash hands it to the OS sandbox as a write
+root (`sandbox.Request.WriteRoots`; a container mounts it in place of the
+working directory, and a restarted job keeps it). Trust zones need nothing
+new: the checkout is under `$HOME`, which classifies the same inside the
+subdirectory and out. The run record's `Worktree` stays the checkout's top,
+because merge and discard work on the whole checkout.
+
+A subdirectory with nothing tracked in it has no directory in the checkout
+git makes, so `New` and `Open` create it. A git-ignored one cannot be carried
+at all: nothing written there would ever be seen to change, so none of it
+would come back. `New` refuses it, and the sub-agent works in the project
+itself, as a writer without a worktree does.
+
 ### When the child fails
 
 A failed or interrupted sub-agent keeps its checkout, and the error says where

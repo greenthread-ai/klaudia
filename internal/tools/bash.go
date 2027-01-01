@@ -36,6 +36,16 @@ type Bash struct {
 	shells   *JobStore
 }
 
+// workspaceRoots is what a command may write beyond its working directory: a
+// sub-agent's whole checkout, when it starts at its project's place inside
+// it (tool.Context.WorkspaceRoot).
+func workspaceRoots(tctx Context) []string {
+	if tctx.WorkspaceRoot == "" {
+		return nil
+	}
+	return []string{tctx.WorkspaceRoot}
+}
+
 // NewBash constructs the Bash tool with the given executor. The optional
 // JobStore backs run_in_background (omit it to disable background jobs).
 func NewBash(executor sandbox.Executor, shells ...*JobStore) (*Bash, error) {
@@ -167,7 +177,8 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 		if in.Watch != "" {
 			watch = regexp.MustCompile(in.Watch) // validated
 		}
-		res, err := b.shells.StartWatched(b.executor, sandbox.Request{Command: in.Command, WorkingDir: tctx.WorkingDir}, watch)
+		res, err := b.shells.StartWatched(b.executor, sandbox.Request{Command: in.Command, WorkingDir: tctx.WorkingDir,
+			WriteRoots: workspaceRoots(tctx)}, watch)
 		if err != nil {
 			return []Result{{Content: fmt.Sprintf("Failed to start background command: %v", err), IsError: true}}, nil
 		}
@@ -201,6 +212,7 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 	resp, err := b.executor.Run(ctx, sandbox.Request{
 		Command:    in.Command,
 		WorkingDir: tctx.WorkingDir,
+		WriteRoots: workspaceRoots(tctx),
 		Timeout:    timeout,
 	})
 	if err != nil {

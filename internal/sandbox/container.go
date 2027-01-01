@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"path/filepath"
+	"strings"
 )
 
 // Container runs commands inside a container via the docker/podman CLI. It is
@@ -49,11 +51,28 @@ func (c *Container) buildArgs(req Request) []string {
 		args = append(args, "--network", c.Network)
 	}
 	if c.MountCWD && req.WorkingDir != "" {
-		mount := req.WorkingDir + ":" + req.WorkingDir
-		if c.ReadOnly {
-			mount += ":ro"
+		// A write root that holds the working directory (a sub-agent's whole
+		// checkout) is mounted in its place, so the rest of it is reachable;
+		// -w still starts the command where it was asked to.
+		mounts := []string{req.WorkingDir}
+		for _, r := range req.WriteRoots {
+			if r == "" {
+				continue
+			}
+			if rel, err := filepath.Rel(r, req.WorkingDir); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				mounts[0] = r
+			} else {
+				mounts = append(mounts, r)
+			}
 		}
-		args = append(args, "-v", mount, "-w", req.WorkingDir)
+		for _, m := range mounts {
+			mount := m + ":" + m
+			if c.ReadOnly {
+				mount += ":ro"
+			}
+			args = append(args, "-v", mount)
+		}
+		args = append(args, "-w", req.WorkingDir)
 	}
 	for _, e := range req.Env {
 		args = append(args, "-e", e)

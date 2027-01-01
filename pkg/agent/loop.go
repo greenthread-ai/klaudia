@@ -164,6 +164,10 @@ type Options struct {
 	// directory Bash runs in and the default root for Grep/Glob. Empty means
 	// the process cwd, which is only correct for callers that already chdir'd.
 	WorkingDir string
+	// WorkspaceRoot is a tree wider than WorkingDir the run may write in (a
+	// sub-agent's whole checkout, when it starts in a subdirectory of it);
+	// tools get it as tool.Context.WorkspaceRoot. Empty: WorkingDir is all.
+	WorkspaceRoot string
 	// BeforeEdit is called with the paths a mutating tool is about to change,
 	// synchronously, immediately before the tool runs. The frontend uses it to
 	// checkpoint the current contents for undo.
@@ -1834,19 +1838,20 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 	changes := &changeSink{}
 	ctx = withChangeSink(ctx, changes)
 	results, err := tool.Execute(ctx, tools.Context{
-		WorkingDir:   opts.WorkingDir,
-		Ask:          opts.Asker,
-		Plan:         opts.Planner,
-		Plans:        opts.Plan,
-		Session:      opts.Session,
-		Reveal:       reveal,
-		HostChange:   hostChangeFor(opts),
-		Progress:     progress,
-		ReadText:     opts.ReadText,
-		Spill:        opts.Spill,
-		Background:   opts.Background,
-		Conversation: opts.forkBase,
-		ToolUseID:    tu.ID,
+		WorkingDir:    opts.WorkingDir,
+		WorkspaceRoot: opts.WorkspaceRoot,
+		Ask:           opts.Asker,
+		Plan:          opts.Planner,
+		Plans:         opts.Plan,
+		Session:       opts.Session,
+		Reveal:        reveal,
+		HostChange:    hostChangeFor(opts),
+		Progress:      progress,
+		ReadText:      opts.ReadText,
+		Spill:         opts.Spill,
+		Background:    opts.Background,
+		Conversation:  opts.forkBase,
+		ToolUseID:     tu.ID,
 	}, raw)
 	if err != nil {
 		return errResult(fmt.Sprintf("Tool execution error: %v", err))

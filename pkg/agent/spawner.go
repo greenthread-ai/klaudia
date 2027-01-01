@@ -140,6 +140,32 @@ type ExitAware interface {
 	Exiting() bool
 }
 
+// workspaceWorkDir is implemented by a Workspace whose project sits below its
+// top — a subdirectory of its working tree. WorkDir is that place inside the
+// workspace, where the child starts so that a relative path from the lead
+// names the same file; Dir stays the whole workspace. Optional, like
+// workspaceOrigin.
+type workspaceWorkDir interface {
+	WorkDir() string
+}
+
+// startDir is where a child working in w starts.
+func startDir(w Workspace) string {
+	if wd, ok := w.(workspaceWorkDir); ok && wd.WorkDir() != "" {
+		return wd.WorkDir()
+	}
+	return w.Dir()
+}
+
+// workspaceRoot is the whole workspace when the child starts below its top,
+// so the sandbox lets it write there too; "" when its directory is all of it.
+func workspaceRoot(ws Workspace, dir string) string {
+	if ws == nil || ws.Dir() == dir {
+		return ""
+	}
+	return ws.Dir()
+}
+
 // nothingLeftIn reports whether a stopped child's workspace can go: it was
 // stopped on purpose, not by the exit, and it is certainly untouched.
 func (s *Spawner) nothingLeftIn(ctx context.Context, ws Workspace) bool {
@@ -458,7 +484,7 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		if err != nil {
 			return "", fmt.Errorf("cannot resume %s: its checkout %s: %w", prev.ID, prev.Worktree, err)
 		}
-		ws, dir = w, w.Dir()
+		ws, dir = w, startDir(w)
 		reportf(progress, "  ↳ resuming in %s", w.Dir())
 	} else if s.isolator != nil && !readOnly && writesFiles(childTools) {
 		switch w, err := s.isolator.Isolate(ctx, dir, subagentType); {
@@ -466,7 +492,7 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 			why = err.Error()
 			reportf(progress, "  (sharing the working tree: %v)", err)
 		case w != nil:
-			ws, dir = w, w.Dir()
+			ws, dir = w, startDir(w)
 			reportf(progress, "  ↳ isolated checkout %s", w.Dir())
 		}
 	}
@@ -586,6 +612,7 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		Permission:      childPerm,
 		Gate:            s.gate,
 		WorkingDir:      dir,
+		WorkspaceRoot:   workspaceRoot(ws, dir),
 		Approver:        s.approver,
 		ContextWindow:   ctxWindow,
 		MaxTokens:       int64(maxTokens),

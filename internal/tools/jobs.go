@@ -36,8 +36,11 @@ type Job struct {
 	Name    string // dev, api — what a person refers to
 	Command string
 	Dir     string
-	Target  trust.Target // where it runs: this machine, or a host the task named
-	Started time.Time
+	// WriteRoots go back to the executor on a restart: a sub-agent's job
+	// keeps its whole checkout writable.
+	WriteRoots []string
+	Target     trust.Target // where it runs: this machine, or a host the task named
+	Started    time.Time
 
 	proc     *sandbox.BackgroundProcess
 	log      *jobLog
@@ -182,7 +185,7 @@ func (s *JobStore) StartWatched(e sandbox.Executor, req sandbox.Request, watch *
 	id := fmt.Sprintf("bash_%d", s.seq)
 	name := s.uniqueNameLocked(jobName(req.Command))
 	j := &Job{
-		ID: id, Name: name, Command: req.Command, Dir: req.WorkingDir,
+		ID: id, Name: name, Command: req.Command, Dir: req.WorkingDir, WriteRoots: req.WriteRoots,
 		Target: jobTarget(req.Command), Started: time.Now(),
 		log: newJobLog(s.logDir, name), watch: watch,
 	}
@@ -472,7 +475,7 @@ func (s *JobStore) Restart(ref string) (JobStatus, bool) {
 		s.mu.Unlock()
 		return JobStatus{}, false
 	}
-	req := sandbox.Request{Command: j.Command, WorkingDir: j.Dir}
+	req := sandbox.Request{Command: j.Command, WorkingDir: j.Dir, WriteRoots: j.WriteRoots}
 	proc := j.proc
 	j.stopping = true
 	s.mu.Unlock()

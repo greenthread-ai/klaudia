@@ -27,9 +27,10 @@ import (
 // because the spawner decides on tool names: that is what marks a sub-agent as
 // one that can change the tree.
 type relWriteTool struct {
-	rel  string
-	body string
-	dirs []string // the working directories it was actually handed
+	rel   string
+	body  string
+	dirs  []string // the working directories it was actually handed
+	roots []string // the workspace roots it was handed with them
 }
 
 func (relWriteTool) Name() string                                { return "Write" }
@@ -46,6 +47,7 @@ func (relWriteTool) CheckPermissions(permission.Context, permission.PermissionRe
 }
 func (w *relWriteTool) Execute(_ context.Context, tctx tools.Context, _ json.RawMessage) ([]tools.Result, error) {
 	w.dirs = append(w.dirs, tctx.WorkingDir)
+	w.roots = append(w.roots, tctx.WorkspaceRoot)
 	path := filepath.Join(tctx.WorkingDir, w.rel)
 	if err := os.WriteFile(path, []byte(w.body), 0o644); err != nil {
 		return nil, err

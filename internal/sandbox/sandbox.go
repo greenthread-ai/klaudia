@@ -28,8 +28,13 @@ const postCancelWait = 5 * time.Second
 
 // Request describes a command to execute.
 type Request struct {
-	Command    string        // the shell command line
-	WorkingDir string        // cwd; empty means inherit
+	Command    string // the shell command line
+	WorkingDir string // cwd; empty means inherit
+	// WriteRoots are further directories the command may write in, beyond
+	// WorkingDir: a sub-agent's whole checkout, when it works in a
+	// subdirectory of it. A confining executor adds them to what it allows;
+	// the local one has nothing to add them to.
+	WriteRoots []string
 	Timeout    time.Duration // 0 means no explicit timeout
 	Env        []string      // extra environment, layered over the user's (see env.go)
 }

@@ -36,10 +36,11 @@ func (b *Bwrap) buildArgs(req Request) []string {
 }
 
 func (b *Bwrap) writeRoots(req Request) []string {
-	roots := make([]string, 0, 1+len(b.WriteRoots))
+	roots := make([]string, 0, 1+len(req.WriteRoots)+len(b.WriteRoots))
 	if req.WorkingDir != "" {
 		roots = append(roots, req.WorkingDir)
 	}
+	roots = append(roots, req.WriteRoots...)
 	roots = append(roots, b.WriteRoots...)
 	return resolveRoots(roots)
 }

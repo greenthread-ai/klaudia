@@ -72,6 +72,7 @@ func (w gitTestWorkspace) Remove(ctx context.Context) error { return w.t.Remove(
 func (w gitTestWorkspace) Untouched(ctx context.Context) (bool, error) {
 	return w.t.Untouched(ctx)
 }
+func (w gitTestWorkspace) WorkDir() string { return w.t.WorkDir() }
 
 func (w gitTestWorkspace) Adopt(ctx context.Context) (AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)

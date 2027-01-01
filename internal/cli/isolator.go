@@ -75,6 +75,9 @@ func (w gitWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx)
 // (agent.Inspector).
 func (w gitWorkspace) Untouched(ctx context.Context) (bool, error) { return w.t.Untouched(ctx) }
 
+// WorkDir is the project's place in the checkout, where the child starts.
+func (w gitWorkspace) WorkDir() string { return w.t.WorkDir() }
+
 func (w gitWorkspace) Adopt(ctx context.Context) (agent.AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)
 	return agent.AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty(),

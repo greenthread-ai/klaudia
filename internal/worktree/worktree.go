@@ -76,7 +76,8 @@ type Tree struct {
 	// subdirectory, `git apply` silently skips every path outside it and
 	// `ls-files` lists paths relative to it, so none of that runs at Root.
 	top string
-	// rel is Root's place under top ("." for top itself).
+	// rel is Root's place under top ("." for top itself), and so WorkDir's
+	// under Dir.
 	rel string
 	// base is the commit holding the parent's working state at creation. The
 	// child's changes are everything that differs from it.
@@ -179,6 +180,14 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 		return nil, err
 	}
 	top = chooseTop(root, rel, top)
+	// A git-ignored project cannot be carried by a checkout: nothing the
+	// child wrote there would ever be seen to change, so none of it would
+	// come back. The caller works without one instead.
+	if rel != "." {
+		if _, err := run(ctx, top, nil, "check-ignore", "--quiet", "--", filepath.ToSlash(rel)+"/"); err == nil {
+			return nil, fmt.Errorf("%s is git-ignored in its repository: a worktree cannot carry its changes back", root)
+		}
+	}
 	// One at a time, and not while another child's work is being applied: the
 	// seed would hold half of it.
 	defer lockRepo(top)()
@@ -200,6 +209,13 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 	if err := t.seed(ctx); err != nil {
 		// A checkout that does not hold the parent's state is worse than none:
 		// the child would silently work against the last commit.
+		_ = t.Remove(ctx)
+		return nil, err
+	}
+	// The project's place in the checkout, where the child starts. git makes
+	// no directory for one with nothing tracked in it, nor does the seed for
+	// one that is empty.
+	if err := os.MkdirAll(t.WorkDir(), 0o755); err != nil {
 		_ = t.Remove(ctx)
 		return nil, err
 	}
@@ -254,6 +270,17 @@ func projectRel(top, project string) (string, error) {
 		return "", fmt.Errorf("%s is not inside its working tree %s", project, top)
 	}
 	return rel, nil
+}
+
+// WorkDir is the project's place in the checkout: where the child starts, so
+// a relative path from the lead names the same file in both. It is Dir
+// unless Root is a subdirectory of its working tree; the whole of Dir is the
+// child's workspace either way.
+func (t *Tree) WorkDir() string {
+	if t.rel == "" || t.rel == "." {
+		return t.Dir
+	}
+	return filepath.Join(t.Dir, t.rel)
 }
 
 // seed copies the parent's uncommitted work in and commits it as the baseline.
@@ -417,6 +444,9 @@ func Open(ctx context.Context, project, dir, baseline string) (*Tree, error) {
 	// Root is the project, as New had it: the Tree a continuation or a merge
 	// works with must be the one the run was cut with.
 	t := &Tree{Root: project, Dir: dir, top: top, rel: rel, base: baseline, aliases: aliases(dir)}
+	if err := os.MkdirAll(t.WorkDir(), 0o755); err != nil {
+		return nil, err
+	}
 	_ = writeOwner(dir, baseline)
 	return t, nil
 }

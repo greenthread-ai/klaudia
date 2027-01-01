@@ -42,6 +42,12 @@ port mirrors (see `internal/version`).
   (seen on v0.13.0: two files changed, both reported applied, one lost). The
   parent's untracked files were also seeded into the wrong place in the
   checkout. Both now happen at the top of the working tree.
+- **A sub-agent in a subdirectory project starts at the project's place in
+  its checkout**, fresh or resumed, so a relative path from the lead names
+  the same file for both; before, it started at the checkout's top, where
+  `made.txt` meant the repository's top and `../x` left the checkout. The
+  whole checkout stays its workspace, writable under the OS sandbox too. A
+  git-ignored project, which a checkout cannot carry, gets no worktree.
 - **A goal or plan round gives the model each background sub-agent's result
   as it finishes**, not after the last one: three results had sat for up to
   seven minutes behind a fourth. Results that land within a couple of seconds

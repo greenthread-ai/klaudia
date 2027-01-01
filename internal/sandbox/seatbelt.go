@@ -54,10 +54,11 @@ func (s *Seatbelt) profile(req Request) string {
 }
 
 func (s *Seatbelt) writeRoots(req Request) []string {
-	roots := make([]string, 0, 4+len(s.WriteRoots))
+	roots := make([]string, 0, 4+len(req.WriteRoots)+len(s.WriteRoots))
 	if req.WorkingDir != "" {
 		roots = append(roots, req.WorkingDir)
 	}
+	roots = append(roots, req.WriteRoots...)
 	roots = append(roots, os.TempDir(), "/private/tmp", "/private/var/folders")
 	roots = append(roots, s.WriteRoots...)
 	return resolveRoots(roots)
