@@ -155,6 +155,7 @@ func TestInspectCommand(t *testing.T) {
 		{name: "PATH set first", cmd: "PATH=.; ls", want: MutationUnclear, reason: "PATH"},
 		{name: "a shell variable", cmd: "DIR=src; ls $DIR", want: MutationNone},
 		{name: "quiet variables", cmd: "LC_ALL=C GIT_PAGER=cat git log && GOOS=linux go vet ./...", want: MutationNone},
+		{name: "CDPATH cleared for a cd", cmd: "CDPATH= cd -- /repo && git status --short", want: MutationNone},
 		{name: "a variable does not soften a write", cmd: "FOO=1 rm -rf build", want: MutationPresent, reason: "rm writes"},
 
 		// Not determinable. These ask the user rather than being refused — the

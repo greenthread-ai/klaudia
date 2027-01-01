@@ -320,9 +320,10 @@ func sedScript(s string) []sideEffect {
 // quietVars are variables known not to change what a program does to files.
 // Setting any other for a command asks: GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND,
 // BASH_ENV, LD_PRELOAD and PATH all name a program to run, and the list of
-// those is not one anybody can finish.
+// those is not one anybody can finish. CDPATH only says where cd looks:
+// `CDPATH= cd -- dir` opened 156 of 19,330 recorded commands.
 var quietVars = set("LANG", "LANGUAGE", "TZ", "TERM", "COLUMNS", "LINES", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE", "FORCE_COLOR",
-	"GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "GOWORK", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS")
+	"GOOS", "GOARCH", "CGO_ENABLED", "GO111MODULE", "GOWORK", "GOPRIVATE", "CDPATH", "GIT_TERMINAL_PROMPT", "GIT_OPTIONAL_LOCKS")
 
 // commandVars are variables already in most environments, so that a plain
 // `PATH=.` on its own reaches the commands after it. Any other plain
