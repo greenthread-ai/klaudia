@@ -515,7 +515,8 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	// to report it, and the panel would show the step before until the user
 	// typed again.
 	defer announcePlan(opts.Plan, emit, &plans)
-	wrapUp := false // a sub-agent out of turns is on its one request to report
+	wrapUp := false              // a sub-agent out of turns is on its one request to report
+	var countdown turnsCountdown // a sub-agent told its turns are running out (outofturns.go)
 	// steer is a poll point: what the user typed, and the results of this
 	// turn's claimed background runs that have finished, go in as one user
 	// message. held is what the user sent while the turn waited for its runs
@@ -923,6 +924,11 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		if wrapUp {
 			tellOutOfTurns(&toolResultMsg, opts.MaxTurns)
 		} else {
+			if opts.SubAgent && opts.MaxTurns > 0 {
+				if left := countdown.note(opts.MaxTurns-res.NumTurns, opts.MaxTurns); left > 0 {
+					tellTurnsLeft(&toolResultMsg, left, opts.MaxTurns)
+				}
+			}
 			tellStaleSteps(messages, &toolResultMsg, opts.Plan)
 		}
 		messages = append(messages, toolResultMsg)

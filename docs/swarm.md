@@ -185,6 +185,31 @@ more request to write its report, and no tool it asks for there is run.
 input tokens and returned nothing, because it was cut off straight after a
 batch of tools. The usage on each result now says how much was read from cache.
 
+That wrap-up came too late to save anything: **measured** in a later session,
+three of seven writing sub-agents stopped at the limit with their work
+uncommitted, two straight after a test failure they had no turns left to read.
+So a sub-agent is now counted down, in the conversation and not in the system
+prompt (`pkg/agent/outofturns.go`); the limit itself is unchanged.
+
+- **Warning.** With a fifth of its turns left — 10 of 50, never fewer than
+  three — the message carrying its tool results gets a `# Turns running out`
+  note: how many are left, reach a safe state, save (commit only if its task
+  asked for that), start nothing it cannot finish, and leave turns for the
+  handover. A budget large enough to be warned that early gets one last call
+  at two turns left. Thresholds are crossed rather than hit, since a turn spent
+  waiting for background sub-agents has no tool batch to carry a note.
+- **Handover.** The wrap-up asks for the final report as a handover another
+  agent could pick up cold: done, not done, where the work is (branch,
+  worktree, uncommitted files or commits), the exact failing command and its
+  output, and the next step.
+- **The lead's note.** A stopped sub-agent's result opens by saying its work
+  is unfinished, that the report is its handover, and that the lead can finish
+  it or give the handover to a fresh sub-agent; nothing is started
+  automatically. When the sub-agent had a worktree, its files have already
+  been merged (or left there on conflict), and the note points at the
+  `[Working tree: …]` line for where they are now.
+- The main loop is not counted down: the user is watching it.
+
 ## What a sub-agent changed
 
 The finish summary reports only the checks made after the last edit, so a

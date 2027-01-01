@@ -503,10 +503,17 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		text += fmt.Sprintf(sharedTreeNote, why)
 	}
 	usage := subagentUsage(res, time.Since(started))
-	// Say so rather than passing back a truncated answer as if it were complete.
+	// Say so rather than passing back a truncated answer as if it were
+	// complete, and say what the lead can do with it. Nothing is restarted on
+	// its behalf: whether the rest is worth another sub-agent is its call.
 	if res.StopReason == "max_turns" {
-		note := fmt.Sprintf("[Sub-agent stopped at its %d-turn limit before finishing. "+
-			"Its report below may be incomplete.]", maxTurns)
+		note := fmt.Sprintf("[Sub-agent stopped at its %d-turn limit before finishing. Its work is "+
+			"unfinished, and the report below is its handover. You can finish it yourself, or give the "+
+			"handover to a fresh sub-agent as its prompt. Nothing has been started for you.", maxTurns)
+		if ws != nil {
+			note += " Where the handover names its worktree, the line at the end says where those files are now."
+		}
+		note += "]"
 		if text == "" {
 			return note + usage, nil
 		}

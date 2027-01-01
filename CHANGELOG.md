@@ -34,6 +34,16 @@ port mirrors (see `internal/version`).
   edit, foreground or background, and join the turn's changed files. One that
   changed nothing (read-only, or nothing to do) does not, so it cannot hide a
   real failure.
+- **Sub-agents are told when their turns are running out.** They used to reach
+  their 50-turn limit without warning; in one session three of seven writing
+  sub-agents stopped with their work uncommitted. A sub-agent now gets a note
+  with a fifth of its turns left (and a last call at two) to reach a safe
+  state, save or commit if its task asked, and leave room to report. Its final
+  report is asked for as a handover another agent could pick up cold — done,
+  not done, where the work is, the failing command and its output, the next
+  step — and the lead is told the work is unfinished and that it can finish it
+  or give the handover to a fresh sub-agent. Nothing is restarted
+  automatically, and the limit itself is unchanged.
 
 ## v0.12.0 — 2027-01-01
 

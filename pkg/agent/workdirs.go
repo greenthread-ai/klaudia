@@ -83,5 +83,6 @@ func IsContextNote(text string) bool {
 		return true
 	}
 	return strings.HasPrefix(text, dirsHeader) || strings.HasPrefix(text, "# Permission mode: ") ||
-		strings.HasPrefix(text, swarmHeader) || strings.HasPrefix(text, planNudgeHeader) || strings.HasPrefix(text, outOfTurnsHeader)
+		strings.HasPrefix(text, swarmHeader) || strings.HasPrefix(text, planNudgeHeader) || strings.HasPrefix(text, outOfTurnsHeader) ||
+		strings.HasPrefix(text, turnsLeftHeader)
 }
