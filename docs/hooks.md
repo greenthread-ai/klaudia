@@ -173,6 +173,14 @@ So:
   day one, it is the repo that asks for something harmless and changes it in a
   later pull. Reverting to a previously-approved set re-asks too, since that is
   precisely the move available to an attacker who was approved once.
+- **A script a hook runs is not part of the fingerprint.** Approve
+  `sh scripts/fmt.sh` and a later pull, or Klaudia itself, can change `fmt.sh`
+  without a new question; the same goes for a server in `.mcp.json` started as
+  `node ./server.js`. Hashing the file named would catch the simplest case, miss
+  whatever that script calls in turn, and ask again each time you edit your own
+  formatter. So approving a hook that runs a script from the repository means
+  trusting that script as it changes. If you would not, put the command in
+  `~/.klaudia/config.toml` and point it at a copy outside the repository.
 - Nothing inspects what a command *is*. An approved hook runs unconfined with
   your privileges, which is what makes the feature useful and what makes the
   confirmation load-bearing. The prompt is the control; there is no second line

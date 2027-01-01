@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/greenthread-ai/klaudia/internal/gitprobe"
 	"github.com/greenthread-ai/klaudia/internal/trust"
 )
 
@@ -192,10 +193,14 @@ func headSnap(ctx context.Context, root, p string) fileSnap {
 
 func isText(b []byte) bool { return !bytes.Contains(b, []byte{0}) }
 
+// gitOut runs git as Klaudia, outside any sandbox, around a command the model
+// ran. So it goes through gitprobe: a repository's own config can name a
+// program for git status to run, and a sandboxed command can write that config.
 func gitOut(ctx context.Context, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, snapGitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", gitprobe.Args(args...)...)
+	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0") // a status must not take the index lock
 	return cmd.Output()
 }

@@ -54,7 +54,7 @@ func hostCardLines(hc *hostgate.HostChange) []string {
 		// decision that outlives the session would be a lie in the one place
 		// the user is deciding how far to trust a repository.
 		out = append(out, bannerStyle.Render(
-			"  remembered until these "+hc.RepoConfig+" change; editing any of them asks again"))
+			"  remembered until these "+hc.RepoConfig+" change; editing any of them asks again, editing a script they run does not"))
 	case hc.Declared:
 		out = append(out, bannerStyle.Render(
 			"  approving covers every step inside that scope, for this session only"))
