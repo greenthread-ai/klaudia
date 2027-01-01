@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.13.0 — 2027-01-01
+
 ### Added
 - **Swarm mode works in `/goal run` and `/plan run`.** With it on, a round may
   take several independent steps, give them to background sub-agents in their
