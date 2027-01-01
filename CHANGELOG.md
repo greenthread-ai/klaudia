@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.14.0 — 2027-01-01
+
 ### Added
 - **Unfinished sub-agents are found again.** Each run is recorded as it starts
   and as it ends, in `~/.klaudia/agents` (private to you, and pruned). A run
