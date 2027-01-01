@@ -194,8 +194,16 @@ the two frontends cannot disagree.
 
 ## Running out of turns
 
-A sub-agent stops at 50 turns (`--max-turns` when that is set). It then gets one
-more request to write its report, and no tool it asks for there is run.
+A sub-agent that can change files stops at 100 turns, and one that only reads
+(Explore, Plan) at 50; `--max-turns`, when set, replaces both (`turnLimit` in
+`pkg/agent/spawner.go`). Up to v0.14.1 both had 50. **Measured** over 57
+recorded background runs: 6 of the 22 that changed files used 45 turns or more,
+against 2 of the 35 that did not, and all four that built sub-agent recovery
+used 48 to 50. Work cut at the limit goes to a fresh sub-agent that has to read
+everything again. **Assumed:** that 100 is enough, and that the longer runs
+cost less than those restarts.
+
+At its limit a sub-agent gets one more request to write its report, and no tool it asks for there is run.
 **Measured** before this: one part of a live swarm spent 50 turns and 1.43M
 input tokens and returned nothing, because it was cut off straight after a
 batch of tools. The usage on each result now says how much was read from cache.
@@ -204,10 +212,10 @@ That wrap-up came too late to save anything: **measured** in a later session,
 three of seven writing sub-agents stopped at the limit with their work
 uncommitted, two straight after a test failure they had no turns left to read.
 So a sub-agent is now counted down, in the conversation and not in the system
-prompt (`pkg/agent/outofturns.go`); the limit itself is unchanged.
+prompt (`pkg/agent/outofturns.go`).
 
-- **Warning.** With a fifth of its turns left — 10 of 50, never fewer than
-  three — the message carrying its tool results gets a `# Turns running out`
+- **Warning.** With a fifth of its turns left — 20 of 100, 10 of 50, never
+  fewer than three — the message carrying its tool results gets a `# Turns running out`
   note: how many are left, reach a safe state, save (commit only if its task
   asked for that), start nothing it cannot finish, and leave turns for the
   handover. A budget large enough to be warned that early gets one last call

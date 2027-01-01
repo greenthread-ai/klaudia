@@ -12,6 +12,7 @@ import (
 
 	"github.com/greenthread-ai/klaudia/internal/tools"
 	"github.com/greenthread-ai/klaudia/pkg/api"
+	"github.com/greenthread-ai/klaudia/pkg/permission"
 )
 
 // repeatProvider always asks for the same tool call, modelling a child that
@@ -105,6 +106,30 @@ func TestSpawnIsBoundedWhenNoMaxTurnsIsSet(t *testing.T) {
 	}
 	if !strings.Contains(out, "turn limit") {
 		t.Errorf("hitting the limit was not declared to the caller: %q", out)
+	}
+}
+
+// A sub-agent that changes files gets more turns than one that reads, and
+// --max-turns replaces both.
+func TestTurnLimitFollowsTheJob(t *testing.T) {
+	reads := tools.NewRegistry(&probeTool{name: "Read"})
+	writes := tools.NewRegistry(&probeTool{name: "Read"}, &probeTool{name: "Bash"})
+	for _, c := range []struct {
+		name  string
+		limit int
+		typ   SubagentType
+		tools *tools.Registry
+		want  int
+	}{
+		{"writer", 0, SubagentType{}, writes, defaultWriterMaxTurns},
+		{"no writing tools", 0, SubagentType{}, reads, defaultSubagentMaxTurns},
+		{"a reading type with Bash", 0, SubagentType{Mode: permission.ModePlan}, writes, defaultSubagentMaxTurns},
+		{"--max-turns lower", 7, SubagentType{}, writes, 7},
+		{"--max-turns higher", 300, SubagentType{Mode: permission.ModePlan}, reads, 300},
+	} {
+		if got := turnLimit(c.limit, c.typ, c.tools); got != c.want {
+			t.Errorf("%s: %d turns, want %d", c.name, got, c.want)
+		}
 	}
 }
 

@@ -5,6 +5,12 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Changed
+- **Sub-agents that can change files get 100 turns, up from 50.** Bigger coding
+  jobs were being cut short and handed to a fresh sub-agent that had to read
+  everything again. Ones that only read (Explore, Plan) keep 50, and
+  `--max-turns` still overrides both.
+
 ## v0.14.1 — 2027-01-01
 
 ### Fixed

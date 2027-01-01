@@ -60,7 +60,7 @@ func tellOutOfTurns(msg *anthropic.BetaMessageParam, limit int, worktree bool) {
 // budget too small for that, from its first tool batch.
 //
 // Found live: of seven writing sub-agents in one session, three reached their
-// 50-turn limit with their work uncommitted, two straight after a test
+// limit (50 turns then) with their work uncommitted, two straight after a test
 // failure they had no turns left to read. The wrap-up (tellOutOfTurns) was
 // the first they heard of the limit, and it comes after the last tool call
 // has run.

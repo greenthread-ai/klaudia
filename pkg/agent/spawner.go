@@ -323,7 +323,30 @@ func NewSpawnerWithDeferred(provider api.Provider, base *tools.Registry, model a
 // default for the main loop, where the user watches each step and can interrupt;
 // for a child it means an invisible loop that can run until someone notices.
 // Generous enough for real research, finite enough to end.
-const defaultSubagentMaxTurns = 50
+//
+// One whose job is changing files gets twice that (defaultWriterMaxTurns). It
+// has to read, edit, test and fix, and 50 was too few: of 22 recorded
+// background runs that changed files, 6 used 45 turns or more, against 2 of
+// the 35 that did not. A job cut at the limit is handed to a fresh sub-agent,
+// which starts by reading everything again.
+const (
+	defaultSubagentMaxTurns = 50
+	defaultWriterMaxTurns   = 100
+)
+
+// turnLimit is how many turns a sub-agent of type t with these tools gets:
+// limit (--max-turns) when it is set, otherwise the default for its job. A
+// type with a mode of its own (Explore, Plan) is there to read, whatever its
+// tools could do under bypass.
+func turnLimit(limit int, t SubagentType, childTools *tools.Registry) int {
+	switch {
+	case limit > 0:
+		return limit
+	case t.Mode == "" && writesFiles(childTools):
+		return defaultWriterMaxTurns
+	}
+	return defaultSubagentMaxTurns
+}
 
 // Spawn runs a sub-agent of the named type to completion and returns its final
 // text. It satisfies tools.Spawner.
@@ -587,10 +610,7 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		}
 	}
 
-	maxTurns := s.maxTurns
-	if maxTurns <= 0 {
-		maxTurns = defaultSubagentMaxTurns
-	}
+	maxTurns := turnLimit(s.maxTurns, t, childTools)
 	// Give the child the model's real window. Leaving this 0 fell back to the
 	// 200k compaction default, so a sub-agent on a 1M model summarised its
 	// history at a fifth of the room it actually had. The parent's resolved
