@@ -49,10 +49,21 @@ type Redirect struct {
 	Literal bool   // false when Target came from an expansion (see Word)
 }
 
+// Assign is a variable assignment.
+type Assign struct {
+	Name  string
+	Value Word
+	// Exported reports that programs will see it: it is a prefix
+	// (`X=1 cmd`) or an export. A plain `X=1` is the shell's own, unless X
+	// was in the environment already.
+	Exported bool
+}
+
 // Analysis is the parsed structure of a command line.
 type Analysis struct {
 	Commands  []Command  // simple commands, in source order
 	Redirects []Redirect // writing redirections, in source order
+	Assigns   []Assign   // variable assignments, in source order
 	HasPipe   bool       // whether the line contains a pipe
 	// HasExpansion reports whether any word in the line was non-literal. A
 	// cheap top-level "I could not read all of this" signal.
@@ -73,6 +84,18 @@ func Parse(input string) (Analysis, error) {
 	}
 
 	var a Analysis
+	assign := func(as []*syntax.Assign, exported bool) {
+		for _, v := range as {
+			if v.Name == nil {
+				continue
+			}
+			s := Assign{Name: v.Name.Value, Exported: exported, Value: Word{Literal: !v.Naked && v.Array == nil}}
+			if v.Value != nil {
+				s.Value = word(v.Value)
+			}
+			a.Assigns = append(a.Assigns, s)
+		}
+	}
 	// bg is a stack parallel to the walk: whether the node being visited sits
 	// under a backgrounded statement. Walk calls f(nil) after a node's
 	// children, which is where its entry is popped.
@@ -101,8 +124,11 @@ func Parse(input string) (Analysis, error) {
 				}
 				switch r.Op {
 				case syntax.RdrOut, syntax.AppOut, syntax.RdrAll, syntax.AppAll,
-					syntax.ClbOut, syntax.RdrInOut:
+					syntax.ClbOut, syntax.RdrInOut, syntax.DplOut:
 					w := word(r.Word)
+					if r.Op == syntax.DplOut && w.Literal && isDescriptor(w.Text) {
+						continue // 2>&1; but >&file is another way to write &>file
+					}
 					if !w.Literal {
 						a.HasExpansion = true
 					}
@@ -116,7 +142,10 @@ func Parse(input string) (Analysis, error) {
 					})
 				}
 			}
+		case *syntax.DeclClause:
+			assign(n.Args, true)
 		case *syntax.CallExpr:
+			assign(n.Assigns, len(n.Args) > 0)
 			if len(n.Args) == 0 {
 				return true
 			}
@@ -146,6 +175,12 @@ func Parse(input string) (Analysis, error) {
 		return true
 	})
 	return a, nil
+}
+
+// isDescriptor reports whether the word after >& names a file descriptor: a
+// number, "-" to close one, or "3-" to move it.
+func isDescriptor(s string) bool {
+	return s != "" && strings.Trim(strings.TrimSuffix(s, "-"), "0123456789") == ""
 }
 
 // Prefix returns a permission specifier for the first command: the program

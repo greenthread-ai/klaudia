@@ -115,6 +115,11 @@ func inspectAnalysis(a bashparser.Analysis, depth int) (Mutation, string, string
 	}
 
 	verdict, reason, part := MutationNone, "", ""
+	for _, v := range a.Assigns {
+		if m, why := inspectAssignment(v.Name, v.Value.Text, v.Value.Literal, v.Exported); m.rank() > verdict.rank() {
+			verdict, reason = m, why
+		}
+	}
 	for _, c := range a.Commands {
 		m, why := inspectOne(c, depth)
 		if m.rank() > verdict.rank() {
@@ -136,6 +141,15 @@ func inspectOne(c bashparser.Command, depth int) (Mutation, string) {
 		return MutationUnclear, "the program name is not statically known"
 	}
 	prog := base(name)
+	m, why := inspectProgram(prog, args, depth)
+	if set, whySet := inspectWrapping(c, len(args)); set.rank() > m.rank() {
+		return set, whySet
+	}
+	return m, why
+}
+
+// inspectProgram judges a program with its wrappers already stripped.
+func inspectProgram(prog string, args []bashparser.Word, depth int) (Mutation, string) {
 
 	// An inline script is the whole command; nothing else in argv matters.
 	// Without this, `bash -c 'rm -rf build'` is a call to `bash`, which no
@@ -155,6 +169,29 @@ func inspectOne(c bashparser.Command, depth int) (Mutation, string) {
 		return m, why
 	}
 
+	var unclear string
+	for _, e := range sideEffects(prog, args) {
+		if e.verdict == MutationPresent {
+			return e.verdict, e.why
+		}
+		unclear = e.why
+	}
+	if prog == "git" {
+		rest, why := afterGitGlobals(args)
+		if why != "" {
+			unclear = why
+		}
+		args = rest
+	}
+	m, why := inspectCatalog(prog, args)
+	if unclear != "" && m == MutationNone {
+		return MutationUnclear, unclear
+	}
+	return m, why
+}
+
+// inspectCatalog looks the program, or its subcommand, up in the tables.
+func inspectCatalog(prog string, args []bashparser.Word) (Mutation, string) {
 	if m, why, known := inspectSubcommand(prog, args); known {
 		return m, why
 	}
@@ -184,9 +221,9 @@ func inspectOne(c bashparser.Command, depth int) (Mutation, string) {
 // write a file when asked to, because for the host boundary what matters is
 // *where* they write and not whether they do.
 var writesWithFlag = map[string][]string{
-	"sed":  {"-i", "--in-place"},
+	"sed":  {"-i", "--in", "-I"}, // -I is BSD's, macOS included
 	"find": {"-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprintf", "-fls"},
-	"sort": {"-o", "--output"},
+	"sort": {"-o", "--o", "--compress"}, // --compress-program runs one
 	"yq":   {"-i", "--inplace"},
 }
 

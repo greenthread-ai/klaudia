@@ -362,7 +362,7 @@ func detectGit(c *cmdCtx, args []bashparser.Word) []Effect {
 		i++
 	}
 	if i >= len(args) || args[i].Text != "config" {
-		return detectUnknown(c, args)
+		return append(detectUnknown(c, args), sideWrites(c, args)...)
 	}
 	return gitConfig(c, args[i+1:])
 }
@@ -584,6 +584,20 @@ func detectReadOnly(c *cmdCtx, args []bashparser.Word) []Effect {
 			}
 		}
 	}
+	return append(out, sideWrites(c, args)...)
+}
+
+// sideWrites is the files a mostly read-only program was told to write.
+func sideWrites(c *cmdCtx, args []bashparser.Word) []Effect {
+	var out []Effect
+	for _, s := range sideEffects(c.prog, args) {
+		if s.writes == nil {
+			continue
+		}
+		if e, ok := c.pathEffect(KindWrite, *s.writes, c.prog+" > "+s.writes.Text); ok {
+			out = append(out, e)
+		}
+	}
 	return out
 }
 
@@ -711,10 +725,10 @@ func nonFlagWords(args []bashparser.Word) []bashparser.Word {
 	return out
 }
 
-// detectSed: only -i edits in place.
+// detectSed: only -i edits in place, or -I in BSD's.
 func detectSed(c *cmdCtx, args []bashparser.Word) []Effect {
 	lits, _ := literals(args)
-	if !hasFlag(lits, "-i", "--in-place") && !hasAnyPrefix(lits, "-i") {
+	if !hasFlag(lits, "-i", "--in-place") && !hasAnyPrefix(lits, "-i") && !hasAnyPrefix(lits, "-I") {
 		return detectReadOnly(c, args)
 	}
 	var out []Effect

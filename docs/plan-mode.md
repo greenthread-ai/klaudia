@@ -203,6 +203,15 @@ What the implementation settled that the design left open:
   the programs that only write when asked (`sed -i`, `find -delete`, `sort -o`,
   `yq -i`) — the third exists because the bare forms, `sed -n '1,40p'` and
   `find . -name`, are a Read and a Glob and are what research runs.
+- **Arguments that turn a read into something else** are in
+  `trust/sideeffects.go`: `git log --output`, `git grep -O`, `rg --pre`, a sed
+  `w` or `e` command, `uniq`'s and `xxd`'s second file, `go env -w`. A security
+  review on 2027-01-01 found these called read-only, with `>&file` and
+  `xargs -E cat rm`. The files they name reach the host gate too. Setting a
+  variable for a command asks unless it is a known quiet one (`LANG`, `GOOS`,
+  `GIT_PAGER=cat`): `GIT_EXTERNAL_DIFF`, `BASH_ENV` and `PATH` name programs to
+  run. It is a list of known ways, and plan mode is no more a security boundary
+  than the host gate is (`docs/trust.md`, "What it is not").
 - **List-only forms of writing subcommands read.** `git tag`, `git branch`,
   `git remote`, `git stash` and `git config` write in their bare or named
   forms but only list in others, so they carry per-subcommand rules

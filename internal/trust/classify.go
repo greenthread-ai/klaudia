@@ -253,17 +253,19 @@ func unwrap(cmd bashparser.Command) (name string, args []bashparser.Word, priv b
 // value; guessing produces confident wrong answers.
 func skipWrapperFlags(prog string, args []bashparser.Word) []bashparser.Word {
 	takesValue := map[string]map[string]bool{
-		"sudo":    {"-u": true, "-g": true, "-p": true, "-C": true, "-h": true, "-U": true, "-T": true, "-R": true},
+		"sudo":    {"-u": true, "-g": true, "-p": true, "-C": true, "-h": true, "-U": true, "-T": true, "-R": true, "-D": true, "-r": true, "-t": true},
 		"doas":    {"-u": true, "-C": true},
 		"su":      {"-c": true, "-s": true, "-l": true},
 		"runuser": {"-u": true, "-c": true, "-s": true},
-		"env":     {"-u": true, "-C": true, "--chdir": true, "--unset": true},
+		"env":     {"-u": true, "-C": true, "-P": true, "--chdir": true, "--unset": true},
 		"nice":    {"-n": true, "--adjustment": true},
 		"ionice":  {"-c": true, "-n": true, "-p": true},
 		"stdbuf":  {"-i": true, "-o": true, "-e": true},
 		"timeout": {"-s": true, "--signal": true, "-k": true, "--kill-after": true},
 		"watch":   {"-n": true, "-d": true},
-		"xargs":   {"-I": true, "-n": true, "-P": true, "-d": true, "-s": true, "-a": true},
+		"xargs": {"-I": true, "-n": true, "-P": true, "-d": true, "-s": true, "-a": true,
+			"-E": true, "-J": true, "-L": true, "-R": true, "-S": true,
+			"--max-args": true, "--max-procs": true, "--max-chars": true, "--delimiter": true, "--arg-file": true},
 	}[prog]
 
 	i := 0
@@ -276,6 +278,10 @@ func skipWrapperFlags(prog string, args []bashparser.Word) []bashparser.Word {
 		switch {
 		case t == "--":
 			return args[i+1:]
+		case prog == "env" && (strings.HasPrefix(strings.TrimLeft(t, "-i0v"), "S") || strings.HasPrefix(t, "--split")) && t[0] == '-':
+			// env -S splits its argument into the command it runs, which is
+			// then not a word on this line.
+			return append([]bashparser.Word{{}}, args[i+1:]...)
 		case strings.HasPrefix(t, "-") && len(t) > 1:
 			if takesValue[t] && i+1 < len(args) {
 				i += 2
