@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.14.2 — 2027-01-01
+
 ### Changed
 - **Sub-agents that can change files get 100 turns, up from 50.** Bigger coding
   jobs were being cut short and handed to a fresh sub-agent that had to read
