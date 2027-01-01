@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.11.1 — 2027-01-01
+
 ### Fixed
 - **A conversation keeps its earlier reasoning when Klaudia's prompt or tools
   change.** On newer Claude models reasoning is valid only while the system
