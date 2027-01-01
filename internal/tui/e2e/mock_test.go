@@ -257,7 +257,7 @@ func (m *Mock) complete(w http.ResponseWriter, r *http.Request) {
 const slowSentence = "This reply streams slowly so that it can be interrupted."
 
 // scriptKeywords are the words defaultScript answers to.
-var scriptKeywords = []string{"hello", "tools", "fail", "slow", "links", "question", "wrapme", "planit", "longpara", "halfplan", "bgjob", "bgagent", "childtask", "steerme"}
+var scriptKeywords = []string{"hello", "tools", "fail", "slow", "links", "question", "wrapme", "planit", "longpara", "halfplan", "bgjob", "bgagent", "childtask", "steerme", "spinforever"}
 
 // keyword returns the scripted keyword that appears last in the prompt, or "".
 //
@@ -317,6 +317,10 @@ func defaultScript(prompt string, step int) Reply {
 		return Reply{Text: "Both steps verified.\n<goal-complete/>"}
 	}
 	switch keyword(prompt) {
+	case "spinforever":
+		// Never done: every step is another tool call, so only --max-turns
+		// ends it.
+		return Reply{Calls: []ToolCall{{"Bash", map[string]any{"command": fmt.Sprintf("echo step-%d", step), "description": "Another step"}}}}
 	case "question":
 		if step == 0 {
 			return Reply{Calls: []ToolCall{{"AskUserQuestion", map[string]any{

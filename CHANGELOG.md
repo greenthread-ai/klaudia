@@ -54,6 +54,10 @@ port mirrors (see `internal/version`).
   reply you read stays the turn's result for `-p`, sub-agent reports and the
   goal loop. Skipped for halted, cancelled or out-of-turns turns and for
   sub-agents.
+- **`klaudia -p` says when it stops at `--max-turns`.** It exited 3 with
+  nothing on stdout or stderr; it now says on stderr that it stopped at the
+  limit with the work unfinished. The exit code and the json output are
+  unchanged.
 
 ## v0.12.0 — 2027-01-01
 

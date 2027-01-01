@@ -4,8 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 )
+
+// A run stopped at --max-turns says so, with the limit and what to do; the
+// e2e suite checks it reaches stderr and leaves stdout and the code alone.
+func TestMaxTurnsNotice(t *testing.T) {
+	n := maxTurnsNotice(2, 3)
+	for _, want := range []string{"--max-turns limit of 2", "after 3 turns", "unfinished", "--continue"} {
+		if !strings.Contains(n, want) {
+			t.Errorf("notice lacks %q: %s", want, n)
+		}
+	}
+}
 
 // §20: exit codes have to be meaningful. "0 or 1" cannot tell a CI job that the
 // task needed a package installed apart from the model getting it wrong, and

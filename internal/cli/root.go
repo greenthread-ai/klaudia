@@ -2271,6 +2271,10 @@ func run(cmd *cobra.Command, opts *options) error {
 		// it indistinguishable from a model failure would leave them guessing.
 		return exitError{ExitHostChangeBlocked}
 	case res.StopReason == "max_turns":
+		// The code alone said nothing: a run stopped mid-way through tool
+		// calls has no answer for stdout, so it exited 3 in silence. Say it on
+		// stderr, where it does not disturb the result a caller parses.
+		fmt.Fprintln(cmd.ErrOrStderr(), maxTurnsNotice(opts.maxTurns, res.NumTurns))
 		return exitError{ExitMaxTurns}
 	case agent.TurnEndedEmpty(res.Text) && agent.TurnNote(res.StopReason, false) != "":
 		// The model refused or hit a limit and returned nothing. No answer came

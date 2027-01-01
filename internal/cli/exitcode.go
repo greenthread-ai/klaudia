@@ -1,6 +1,9 @@
 package cli
 
-import "errors"
+import (
+	"errors"
+	"fmt"
+)
 
 // Exit codes an automation can branch on.
 //
@@ -22,7 +25,8 @@ const (
 	ExitUsage = 2
 	// ExitMaxTurns — the turn limit was reached with work still outstanding.
 	// Distinct from failure: what was done is done, and re-running with a
-	// higher --max-turns is a reasonable response.
+	// higher --max-turns is a reasonable response. maxTurnsNotice says so on
+	// stderr; the result payload is unchanged.
 	ExitMaxTurns = 3
 	// ExitHostChangeBlocked — the task needed a change to this machine and had
 	// no way to get agreement. Re-running with --allow-host-changes is the
@@ -39,6 +43,14 @@ const (
 type exitError struct{ code int }
 
 func (e exitError) Error() string { return "" }
+
+// maxTurnsNotice is the stderr line for a run that stopped at --max-turns.
+// turns is how many it used, which can exceed the limit by the one request a
+// run is allowed to wrap up in.
+func maxTurnsNotice(limit, turns int) string {
+	return fmt.Sprintf("klaudia: stopped at the --max-turns limit of %d (after %d turns); the work is unfinished. "+
+		"Run again with a higher --max-turns, or --continue to pick up where it stopped.", limit, turns)
+}
 
 // exitCodeFor maps an error to the code to exit with.
 func exitCodeFor(err error) int {

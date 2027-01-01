@@ -174,3 +174,9 @@ Headless runs exit with a code an automation can branch on:
 4 is the one worth wiring up: it distinguishes "the task needed a package
 installed and nobody said it could" from "the model got it wrong", and those
 want completely different responses.
+
+A run that stops at `--max-turns` also says so on stderr — the limit, the
+turns it used, that the work is unfinished, and `--continue` to pick it up.
+Before, it exited 3 in silence: stopped mid-way through tool calls, it had no
+answer for stdout and nothing said why. Stdout and the `json` / `stream-json`
+result are unchanged, so nothing that parses them sees a difference.
