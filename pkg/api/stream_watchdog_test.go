@@ -34,6 +34,30 @@ func stallingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	return srv, &attempts
 }
 
+// sentCounter counts requests as the client sends them. The server's own count
+// can be one short when the test reads it: with windows this short, a loaded
+// server may not have picked up the last attempt by the time the client gives
+// up on it.
+type sentCounter struct {
+	http.RoundTripper
+	sent atomic.Int32
+}
+
+func (c *sentCounter) RoundTrip(r *http.Request) (*http.Response, error) {
+	c.sent.Add(1)
+	return c.RoundTripper.RoundTrip(r)
+}
+
+// countSent puts a sentCounter in front of httpc's transport.
+func countSent(httpc *http.Client) *atomic.Int32 {
+	c := &sentCounter{RoundTripper: httpc.Transport}
+	if c.RoundTripper == nil {
+		c.RoundTripper = http.DefaultTransport
+	}
+	httpc.Transport = c
+	return &c.sent
+}
+
 func testParams() anthropic.BetaMessageNewParams {
 	return anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(DefaultModel),
@@ -46,8 +70,9 @@ func testParams() anthropic.BetaMessageNewParams {
 // maxStreamStallRetries, then surfaces as a DeadlineExceeded error rather than
 // hanging forever.
 func TestStreamRetryingStallRetriesThenFails(t *testing.T) {
-	srv, attempts := stallingServer(t)
+	srv, _ := stallingServer(t)
 	c := New(Credential{APIKey: "sk-fake"}, srv.URL, noRetries)
+	attempts := countSent(c.httpc)
 
 	done := make(chan error, 1)
 	go func() {
@@ -72,8 +97,9 @@ func TestStreamRetryingStallRetriesThenFails(t *testing.T) {
 // context.Canceled (so the loop treats it as an interrupt, not a stall) and
 // must NOT trigger a stall retry.
 func TestStreamRetryingUserCancelNotRetried(t *testing.T) {
-	srv, attempts := stallingServer(t)
+	srv, arrived := stallingServer(t)
 	c := New(Credential{APIKey: "sk-fake"}, srv.URL, noRetries)
+	attempts := countSent(c.httpc)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
@@ -82,7 +108,13 @@ func TestStreamRetryingUserCancelNotRetried(t *testing.T) {
 		_, err := c.streamRetrying(ctx, testParams(), StreamSink{}, time.Hour)
 		done <- err
 	}()
-	time.AfterFunc(50*time.Millisecond, cancel)
+	// Once the request is in flight, however long that takes.
+	go func() {
+		defer cancel()
+		for deadline := time.Now().Add(4 * time.Second); arrived.Load() == 0 && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
+	}()
 
 	select {
 	case err := <-done:
@@ -100,11 +132,9 @@ func TestStreamRetryingUserCancelNotRetried(t *testing.T) {
 // oaStallingServer answers /chat/completions with a 200 text/event-stream that
 // then sends nothing — the OpenAI-shim equivalent of a half-open SSE stall that
 // would otherwise park bufio.Scanner.Scan() forever.
-func oaStallingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
+func oaStallingServer(t *testing.T) *httptest.Server {
 	t.Helper()
-	var attempts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		attempts.Add(1)
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		if f, ok := w.(http.Flusher); ok {
@@ -113,14 +143,15 @@ func oaStallingServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 		<-r.Context().Done()
 	}))
 	t.Cleanup(srv.Close)
-	return srv, &attempts
+	return srv
 }
 
 // The OpenAI shim's watchdog breaks a mid-stream stall and reports it as a stall
 // (not a user cancel) so StreamTurn can apply the same retry policy.
 func TestOpenAIStreamAttemptStallTripsWatchdog(t *testing.T) {
-	srv, attempts := oaStallingServer(t)
+	srv := oaStallingServer(t)
 	p := NewOpenAIProvider(srv.URL, "k", nil, Tuning{})
+	attempts := countSent(p.http)
 
 	done := make(chan struct{}, 1)
 	go func() {
@@ -145,7 +176,7 @@ func TestOpenAIStreamAttemptStallTripsWatchdog(t *testing.T) {
 
 // A user interrupt (ctx cancel) on the OpenAI path is NOT a stall.
 func TestOpenAIStreamAttemptUserCancelNotStall(t *testing.T) {
-	srv, _ := oaStallingServer(t)
+	srv := oaStallingServer(t)
 	p := NewOpenAIProvider(srv.URL, "k", nil, Tuning{})
 
 	ctx, cancel := context.WithCancel(context.Background())
