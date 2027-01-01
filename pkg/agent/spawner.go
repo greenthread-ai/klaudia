@@ -125,6 +125,9 @@ type AdoptResult struct {
 	Summary    string // for the user and the model, e.g. "applied a.go, b.go"
 	Conflicted bool   // some changes could not be applied; the workspace holds them
 	Empty      bool   // the child changed nothing
+	// Applied are the files that landed in the caller's tree, absolute. A
+	// conflicted file is not among them: it stayed as it was.
+	Applied []string
 }
 
 // WithIsolator decides whether a sub-agent that can write gets a workspace
@@ -459,6 +462,10 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	}, emit)
 	// Counted whether it succeeded or not: a failed sub-agent spent tokens too.
 	recordSubagentSpend(ctx, res)
+	if ws == nil {
+		// No worktree, so no merge to read: what it wrote, it wrote here.
+		recordSubagentChanges(ctx, writtenFiles(res.Messages))
+	}
 	if err != nil {
 		// What the child had already worked out goes back with the error,
 		// marked as partial: returning "" threw away everything it found
@@ -540,6 +547,9 @@ const worktreeCleanupTimeout = 2 * time.Minute
 // would have it carry on describing work that is not in the tree.
 func (s *Spawner) collect(ctx context.Context, ws Workspace, text string, progress func(string)) string {
 	rep, err := ws.Adopt(ctx)
+	// Whatever landed is reported as changed, conflicts or not: those files
+	// are different now, and a check run before them is out of date.
+	recordSubagentChanges(ctx, rep.Applied)
 	if err != nil {
 		reportf(progress, "  (could not apply the sub-agent's changes: %v)", err)
 		return text + fmt.Sprintf("\n\n[The sub-agent's file changes could not be applied to the "+

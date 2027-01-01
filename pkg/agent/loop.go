@@ -1727,6 +1727,11 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 			emit(Event{Type: EventToolProgress, ToolName: tu.Name, ToolUseID: tu.ID, Tokens: total})
 		})
 	}
+	// What any sub-agent this call starts changes in the caller's tree
+	// (subagentchanges.go): it goes on the result's Data, so the finish
+	// summary can count the merge as an edit.
+	changes := &changeSink{}
+	ctx = withChangeSink(ctx, changes)
 	results, err := tool.Execute(ctx, tools.Context{
 		WorkingDir:   opts.WorkingDir,
 		Ask:          opts.Asker,
@@ -1772,6 +1777,12 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 			}
 			data[k] = v
 		}
+	}
+	if paths := changes.list(); len(paths) > 0 {
+		if data == nil {
+			data = map[string]any{}
+		}
+		data[DataSubagentChanged] = paths
 	}
 
 	// The backstop. Tools that understand their own output clamp it better

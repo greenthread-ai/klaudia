@@ -90,6 +90,16 @@ type Report struct {
 // Empty reports whether the child changed nothing.
 func (r Report) Empty() bool { return len(r.Adopted) == 0 && len(r.Conflicted) == 0 }
 
+// AdoptedIn are the adopted paths made absolute under root, the repository
+// the checkout was cut from (Tree.Root).
+func (r Report) AdoptedIn(root string) []string {
+	var out []string
+	for _, p := range r.Adopted {
+		out = append(out, filepath.Join(root, filepath.FromSlash(p)))
+	}
+	return out
+}
+
 // Summary is one line for a human or a model: what came back, and what did not.
 func (r Report) Summary() string {
 	if r.Empty() {

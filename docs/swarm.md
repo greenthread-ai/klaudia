@@ -185,6 +185,22 @@ more request to write its report, and no tool it asks for there is run.
 input tokens and returned nothing, because it was cut off straight after a
 batch of tools. The usage on each result now says how much was read from cache.
 
+## What a sub-agent changed
+
+The finish summary reports only the checks made after the last edit, so a
+sub-agent's merge has to count as one — before this a test run from before any
+code existed outranked every later pass, and a successful swarm run ended with
+"✗ tests failed". The loop records what each sub-agent changed in the caller's
+tree (`pkg/agent/subagentchanges.go`): the files merged from its worktree
+(`AdoptResult.Applied`, conflicted files excluded), or on a shared tree the
+files its own successful Write, Edit and NotebookEdit calls changed. A
+foreground one's list is on its tool result as `Data["subagent_changed"]`
+(`agent.DataSubagentChanged`), a background one's on `BackgroundTask.Changed`;
+the TUI counts either as an edit at the moment it arrives and adds the files
+to the turn's. A sub-agent that changed nothing — read-only, or nothing to do
+— reports nothing and cannot hide a real failure. A shared-tree sub-agent's
+Bash writes are not seen: with no merge there is nothing to read them from.
+
 ## No approval prompts
 
 Sub-agents are given `hostgate.HeadlessApprover`, which answers by itself, so

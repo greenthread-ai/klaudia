@@ -39,12 +39,16 @@ func (m *Model) onBackgroundDone(t agent.BackgroundTask) tea.Cmd {
 	// AwaitBackground) and has already given the model this result; queuing
 	// it as well would deliver it twice, or start a turn after the round.
 	if t.Delivered {
+		m.noteSubagentMerge(t)
 		return nil
 	}
 	if m.state == stateIdle {
 		m.setState(stateRunning)
-		return m.startTurn(notice)
+		cmd := m.startTurn(notice)
+		m.noteSubagentMerge(t) // after the turn it starts has opened
+		return cmd
 	}
+	m.noteSubagentMerge(t)
 	// A turn is running or waiting on the user: the loop picks this up at its
 	// next safe point, or doneMsg sends it as the next turn.
 	m.steer.add(fmt.Sprintf("[%s %s]", t.ID, status), notice)

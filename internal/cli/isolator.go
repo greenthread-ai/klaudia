@@ -41,5 +41,6 @@ func (w gitWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx)
 
 func (w gitWorkspace) Adopt(ctx context.Context) (agent.AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)
-	return agent.AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty()}, err
+	return agent.AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty(),
+		Applied: rep.AdoptedIn(w.t.Root)}, err
 }

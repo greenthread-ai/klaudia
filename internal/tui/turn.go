@@ -206,11 +206,16 @@ func (m *Model) renderEvent(ev agent.Event) {
 		if ev.FullContent != "" {
 			stored = ev.FullContent
 		}
+		subChanged := subagentChanges(ev.Data)
 		seq := m.results.add(toolResult{
 			id: ev.ToolUseID, tool: ev.ToolName, isError: ev.IsError,
 			command: m.pendingCommands[ev.ToolUseID],
 			at:      time.Now(), content: stored, clamped: ev.FullContent != "",
+			changed: len(subChanged) > 0,
 		})
+		for _, p := range subChanged {
+			m.noteTouched(p)
+		}
 		delete(m.pendingCommands, ev.ToolUseID)
 		if !ev.IsError {
 			for _, p := range m.pendingRecent[ev.ToolUseID] {

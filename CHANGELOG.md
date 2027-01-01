@@ -26,6 +26,14 @@ port mirrors (see `internal/version`).
   reaches the model within a quarter of a second, and the round goes on
   waiting. Esc and `/goal stop` still stop it while it waits; the sub-agents
   carry on and report as before.
+- **The finish summary no longer reports a stale test failure after
+  sub-agents did the work.** It ignores checks from before the last edit, but
+  did not count work merged from a sub-agent as an edit, so a run of the tests
+  from before any code existed outranked every later pass — a successful swarm
+  run ended with "✗ tests failed". A sub-agent's merged files now count as an
+  edit, foreground or background, and join the turn's changed files. One that
+  changed nothing (read-only, or nothing to do) does not, so it cannot hide a
+  real failure.
 
 ## v0.12.0 — 2027-01-01
 

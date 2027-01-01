@@ -150,7 +150,7 @@ func buildSummary(touched map[string]bool, results []toolResult, gitStat func() 
 	// "nothing was run" when something plainly had been.
 	last := -1
 	for i, r := range results {
-		if !r.isError && editTools[r.tool] {
+		if !r.isError && editTools[r.tool] || r.changed {
 			last = i
 		}
 	}

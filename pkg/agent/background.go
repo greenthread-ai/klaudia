@@ -44,6 +44,10 @@ type BackgroundTask struct {
 	// Notice in front of the model (BackgroundClaim): the owner's onDone is
 	// told so it can show the task finished, and must not deliver it again.
 	Delivered bool
+	// Changed are the files the sub-agent changed in the caller's working
+	// tree, as DataSubagentChanged carries them for a foreground one; empty
+	// when it changed nothing.
+	Changed []string
 }
 
 type bgTask struct {
@@ -79,8 +83,11 @@ func (b *Background) start(label string, work func(ctx context.Context, progress
 	b.mu.Unlock()
 
 	go func() {
+		// What its sub-agent changes in the caller's tree rides on the task
+		// (Changed), the background counterpart of DataSubagentChanged.
+		changes := &changeSink{}
 		defer cancel()
-		ctx := withUsageSink(ctx, func(total int64) {
+		ctx := withUsageSink(withChangeSink(ctx, changes), func(total int64) {
 			b.mu.Lock()
 			t.Tokens = total
 			b.mu.Unlock()
@@ -92,6 +99,7 @@ func (b *Background) start(label string, work func(ctx context.Context, progress
 		})
 		b.mu.Lock()
 		t.Running, t.Ended, t.Result, t.Err = false, time.Now(), result, err
+		t.Changed = changes.list()
 		if err == nil && ctx.Err() != nil {
 			t.Err = ctx.Err() // stopped, though the work returned cleanly
 		}

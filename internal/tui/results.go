@@ -31,6 +31,10 @@ type toolResult struct {
 	at      time.Time
 	content string // untruncated when the tool kept a fuller copy
 	clamped bool   // the model saw a shorter version of this
+	// changed says files in the working tree changed with this result though
+	// the tool is not an editor: a sub-agent's work merged back. The finish
+	// summary counts it as an edit (subagentChanges).
+	changed bool
 }
 
 type resultRing struct {
