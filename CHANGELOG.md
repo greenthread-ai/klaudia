@@ -44,6 +44,16 @@ port mirrors (see `internal/version`).
   step — and the lead is told the work is unfinished and that it can finish it
   or give the handover to a fresh sub-agent. Nothing is restarted
   automatically, and the limit itself is unchanged.
+- **The step list is checked when a turn ends.** The mid-turn reminder waits
+  20 rounds, so most turns ended with finished steps still "in progress": over
+  149 recorded turns that used TodoWrite, 105 ended with steps open and only 3
+  had been reminded. Now a final reply with steps open, after tools ran since
+  the list was last written, is asked once to bring it up to date. It may
+  leave the list as it is (waiting for you, for sub-agents, or for later) and
+  is told never to tick what is not done. You see no second answer, and the
+  reply you read stays the turn's result for `-p`, sub-agent reports and the
+  goal loop. Skipped for halted, cancelled or out-of-turns turns and for
+  sub-agents.
 
 ## v0.12.0 — 2027-01-01
 

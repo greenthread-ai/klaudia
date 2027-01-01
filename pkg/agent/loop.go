@@ -517,6 +517,11 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	defer announcePlan(opts.Plan, emit, &plans)
 	wrapUp := false              // a sub-agent out of turns is on its one request to report
 	var countdown turnsCountdown // a sub-agent told its turns are running out (outofturns.go)
+	// The end-of-turn step check (stepcheck.go): asked at most once a turn.
+	// While it is out, checking is set, and answerText and answerStop hold
+	// what the turn answered, which the check must not replace.
+	stepChecked, checking := false, false
+	var answerText, answerStop string
 	// steer is a poll point: what the user typed, and the results of this
 	// turn's claimed background runs that have finished, go in as one user
 	// message. held is what the user sent while the turn waited for its runs
@@ -554,8 +559,11 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 
 		// A correction the user typed mid-turn goes in before the request is
 		// built, so the model sees it while deciding what to do next rather
-		// than after it has done it. See steer.go.
-		steer()
+		// than after it has done it. See steer.go. Not into the step check:
+		// the turn has answered, and what the user sends now is the next one.
+		if !checking {
+			steer()
+		}
 
 		available, terr := currentTools()
 		if terr != nil {
@@ -563,7 +571,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			return res, terr
 		}
 		// An MCP server can come, go or change while the run is under way.
-		if note := opts.Prefix.notes(messages, opts.System, available, opts.DescribeSystemChange); len(note) > 0 {
+		if note := opts.Prefix.notes(messages, opts.System, available, opts.DescribeSystemChange); len(note) > 0 && !checking {
 			msg := anthropic.NewBetaUserMessage(note...)
 			messages = append(messages, msg)
 			rec("user", msg)
@@ -584,7 +592,10 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// microcompact first (cheap, local), then autocompact (model-based) if
 		// near the context limit. The summary request carries this turn's
 		// system prompt and tools, so it reads the conversation from cache.
-		messages = l.compact(ctx, messages, opts, maxTokens, emit, &calib, prefix, false)
+		// Not for the step check, which is one small request after the answer.
+		if !checking {
+			messages = l.compact(ctx, messages, opts, maxTokens, emit, &calib, prefix, false)
+		}
 
 		// Keep the repair, rather than repairing a copy on the way out. The
 		// sanitised version used to be built for the request alone, so the
@@ -635,7 +646,13 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		}
 		previous := opts.Prefix.sent(request)
 		var dropNote string
-		assistant, finalText, err := l.streamTurn(ctx, params, emit, opts.PartialMessages, func(ts []api.InputTransformation) {
+		// The step check's reply streams to no one: the user has read the
+		// turn's answer, and this is not a second one.
+		reqEmit, partial := emit, opts.PartialMessages
+		if checking {
+			reqEmit, partial = withoutAssistantText(emit), nil
+		}
+		assistant, finalText, err := l.streamTurn(ctx, params, reqEmit, partial, func(ts []api.InputTransformation) {
 			dropped = ts
 			dropNote = droppedThinkingNote(ts, whyDropped(previous, request))
 			if dropNote != "" && emit != nil {
@@ -658,6 +675,13 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			if r, ok := opts.Recorder.(ThinkingDropRecorder); ok {
 				_ = r.RecordThinkingDropped(dropNote, removed)
 			}
+		}
+		if checking && err != nil {
+			// The check cannot cost the turn its answer: drop it, unrecorded,
+			// whatever went wrong — cancelled included — and end as answered.
+			messages = messages[:len(messages)-1]
+			res.Text, res.StopReason, res.Messages = answerText, answerStop, messages
+			return res, nil
 		}
 		if limit, ok := api.ManyImageLimit(err); ok && !imagesRecovered {
 			// The API's many-image limit is lower than the one fitted to
@@ -824,6 +848,36 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// orphan tool_use to disk and poison the next resume.
 		messages = append(messages, historyParam(assistant))
 
+		// The reply to the end-of-turn step check (stepcheck.go) ends the turn
+		// whatever it says, with the answer it had. Without a TodoWrite it
+		// leaves no trace; with one, only TodoWrite runs, and the history keeps
+		// the call without the text nobody was shown.
+		if checking {
+			uses := toolUseBlocks(assistant)
+			var lists []anthropic.BetaToolUseBlock
+			for _, tu := range uses {
+				if tu.Name == todoWriteTool {
+					lists = append(lists, tu)
+				}
+			}
+			if len(lists) == 0 {
+				messages = messages[:len(messages)-2]
+			} else {
+				note := messages[len(messages)-2]
+				reply := withoutText(messages[len(messages)-1])
+				messages[len(messages)-1] = reply
+				ran := l.dispatchAll(ctx, lists, opts, emit, func(...string) {}, fs,
+					func(anthropic.BetaToolUseBlock) (string, bool) { return "", false })
+				results := anthropic.NewBetaUserMessage(stepCheckResults(uses, ran)...)
+				messages = append(messages, results)
+				rec("user", note)
+				rec("assistant", reply)
+				rec("user", results)
+			}
+			res.Text, res.StopReason, res.Messages = answerText, answerStop, messages
+			return res, nil
+		}
+
 		// pause_turn: the API paused a long-running server-side tool (e.g. web
 		// search). Re-send the accumulated turn to let it continue. The
 		// assistant has no local tool_use to pair, so record it now.
@@ -854,6 +908,17 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 				}
 				if more {
 					held = in
+					continue
+				}
+			}
+			// Before it ends, the step list: once, and not for a turn halted,
+			// cancelled or out of turns, nor for a sub-agent, whose list is
+			// private and watched by nobody (stepcheck.go).
+			if !halted && !wrapUp && !stepChecked && !opts.SubAgent && ctx.Err() == nil {
+				if note, ok := stepCheckNote(messages, opts.Plan); ok {
+					stepChecked, checking = true, true
+					answerText, answerStop = res.Text, res.StopReason
+					messages = append(messages, note) // recorded only if it changes the list
 					continue
 				}
 			}

@@ -426,6 +426,35 @@ The live panel draws whichever list is active (`workList`): the plan, or during
 `/goal run` the spec's checklist via `goal.Checklist` — the parser
 `CountUnchecked` now shares, so the panel and the gate cannot disagree.
 
+### Keeping the list current
+
+A list nobody updates is worse than none: the user reads "in progress" about
+work that finished an hour ago. Two checks in `pkg/agent`, both notes in the
+conversation (the `# Step list check` header), neither in the system prompt:
+
+- **Mid-turn** (`plannudge.go`): after `planNudgeAfter` (20) rounds of tool
+  calls with steps open and no `TodoWrite`, the next tool results carry the list
+  and a reminder.
+- **At the end of the turn** (`stepcheck.go`). The mid-turn one was not enough:
+  **measured** over 149 recorded turns that used `TodoWrite`, 105 ended with
+  steps open, only 3 of them had been reminded, and most had run more tools
+  after the last `TodoWrite`. So when the model gives its final reply with steps
+  open and tools have run since the list was last written, it is asked — once a
+  turn — to bring the list up to date. The note says plainly that a step open
+  because it waits for the user, for background sub-agents or for later is
+  right as it is, and never to tick what is not done; "ok" leaves the list.
+
+  The check is not a second answer. Its reply streams to no one (the emitter
+  drops its text and thinking; a `TodoWrite` and the `plan` event after it go
+  through), `Result.Text` and `StopReason` stay the reply the user read — `-p`
+  output, sub-agent reports and the goal loop's `<goal-complete/>` all read
+  them — and its text never enters the history, where a replay would show it.
+  Only `TodoWrite` runs; any other call gets a "not run" result, and there is no
+  second round. Answered without a `TodoWrite`, it leaves no trace at all. It is
+  skipped when the turn was halted, cancelled or ran out of turns, and for a
+  sub-agent, whose list is private; a failed check request costs the turn
+  nothing.
+
 ## Order
 
 1. **D1** — permission denials stop feeding the loop breakers. Independent;
