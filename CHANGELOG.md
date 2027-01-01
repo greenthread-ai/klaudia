@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.11.0 — 2027-01-01
+
 ### Added
 - **`/swarm`.** `/swarm <task>` has Klaudia split a task between sub-agents
   working at once; `/swarm 8` sets how many may run for the session, and
