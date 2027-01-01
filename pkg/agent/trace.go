@@ -66,7 +66,9 @@ func (l *Loop) Run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		attribute.String(attrRequestModel, string(opts.Model)),
 	))
 	defer span.End()
-	res, err := l.run(ctx, opts, emit)
+	ledger := &spendLedger{}
+	res, err := l.run(withSpendLedger(ctx, ledger), opts, emit)
+	res.Subagents = ledger.total()
 	span.SetAttributes(
 		attribute.Int64(attrInputTokens, res.InputTokens),
 		attribute.Int64(attrOutputTokens, res.OutputTokens),

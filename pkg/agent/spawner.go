@@ -457,6 +457,8 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		Hints:          s.hints,
 		FallbackModels: s.fallbacks,
 	}, emit)
+	// Counted whether it succeeded or not: a failed sub-agent spent tokens too.
+	recordSubagentSpend(ctx, res)
 	if err != nil {
 		// What the child had already worked out goes back with the error,
 		// marked as partial: returning "" threw away everything it found

@@ -44,7 +44,8 @@ func fullTurn() Turn {
 		ReadText: func(context.Context, string, int, int) (string, error) {
 			return "", nil
 		},
-		Background: NewBackground(context.Background(), nil),
+		Background:      NewBackground(context.Background(), nil),
+		AwaitBackground: func() bool { return true },
 	}
 }
 
@@ -53,21 +54,22 @@ func TestTurnApplyCopiesEveryField(t *testing.T) {
 	// the one exception and is named here rather than left out, so that "not
 	// copied" is a decision the test records rather than an omission it shares.
 	optionsField := map[string]string{
-		"Prompt":     "Prompt",
-		"History":    "InitialMessages",
-		"Emit":       "", // passed to Loop.Run alongside Options, not through it
-		"Approver":   "Approver",
-		"Asker":      "Asker",
-		"Planner":    "Planner",
-		"Interject":  "Interject",
-		"BeforeEdit": "BeforeEdit",
-		"Mode":       "Permission",
-		"Swarm":      "Swarm",
-		"Recorder":   "Recorder",
-		"Plan":       "Plan",
-		"Prefix":     "Prefix",
-		"ReadText":   "ReadText",
-		"Background": "Background",
+		"Prompt":          "Prompt",
+		"History":         "InitialMessages",
+		"Emit":            "", // passed to Loop.Run alongside Options, not through it
+		"Approver":        "Approver",
+		"Asker":           "Asker",
+		"Planner":         "Planner",
+		"Interject":       "Interject",
+		"BeforeEdit":      "BeforeEdit",
+		"Mode":            "Permission",
+		"Swarm":           "Swarm",
+		"Recorder":        "Recorder",
+		"Plan":            "Plan",
+		"Prefix":          "Prefix",
+		"ReadText":        "ReadText",
+		"Background":      "Background",
+		"AwaitBackground": "AwaitBackground",
 	}
 
 	var opts Options

@@ -105,6 +105,14 @@ type Turn struct {
 	// report to, like a one-shot headless run — keeps every sub-agent in the
 	// foreground.
 	Background tools.BackgroundRunner
+	// AwaitBackground makes the turn wait for the background sub-agents it
+	// started before it ends, and hand their results to the model first (see
+	// Options.AwaitBackground). The goal and plan loops set it, so a round
+	// cannot end — or the next start — while its sub-agents still change
+	// files; an interactive turn answers false and keeps talking. It is read
+	// when the turn is about to end, not when it starts: approving a plan with
+	// "keep going" makes the turn already running the run's first round.
+	AwaitBackground func() bool
 }
 
 // Apply copies the turn onto opts, leaving every other field of opts alone.
@@ -122,6 +130,7 @@ func (t Turn) Apply(opts *Options) {
 	opts.BeforeEdit = t.BeforeEdit
 	opts.ReadText = t.ReadText
 	opts.Background = t.Background
+	opts.AwaitBackground = t.AwaitBackground
 	opts.Swarm = t.Swarm
 	// Overridden, not cleared: a nil Mode leaves whatever permission context
 	// the caller built, so a frontend with one fixed mode need not restate it

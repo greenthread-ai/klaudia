@@ -40,11 +40,16 @@ type BackgroundTask struct {
 	Tokens int64
 	Result string
 	Err    error
+	// Delivered says the turn that started the task has already put its
+	// Notice in front of the model (BackgroundClaim): the owner's onDone is
+	// told so it can show the task finished, and must not deliver it again.
+	Delivered bool
 }
 
 type bgTask struct {
 	BackgroundTask
 	cancel context.CancelFunc
+	claim  *BackgroundClaim // nil unless a turn is waiting for it
 }
 
 // NewBackground returns a runner whose work lives as long as ctx. onDone is
@@ -55,6 +60,10 @@ func NewBackground(ctx context.Context, onDone func(BackgroundTask)) *Background
 
 // Start runs work and returns its id ("agent_1", …) at once.
 func (b *Background) Start(label string, work func(ctx context.Context, progress func(string)) (string, error)) string {
+	return b.start(label, work, nil)
+}
+
+func (b *Background) start(label string, work func(ctx context.Context, progress func(string)) (string, error), claim *BackgroundClaim) string {
 	ctx, cancel := context.WithCancel(b.ctx)
 	b.mu.Lock()
 	b.seq++
@@ -63,6 +72,10 @@ func (b *Background) Start(label string, work func(ctx context.Context, progress
 	}, cancel: cancel}
 	t.LastAt = t.Started
 	b.tasks = append(b.tasks, t)
+	if claim != nil && !claim.released {
+		t.claim = claim
+		claim.running++
+	}
 	b.mu.Unlock()
 
 	go func() {
@@ -83,12 +96,141 @@ func (b *Background) Start(label string, work func(ctx context.Context, progress
 			t.Err = ctx.Err() // stopped, though the work returned cleanly
 		}
 		snap := t.BackgroundTask
+		// Who hears about it is decided here, under the lock, so a turn that
+		// is releasing its claim and a task that is finishing cannot both
+		// deliver it, or neither.
+		claimed := t.claim != nil
+		if claimed {
+			c := t.claim
+			t.claim = nil
+			c.running--
+			c.done = append(c.done, snap)
+			c.signal()
+		}
 		b.mu.Unlock()
-		if b.onDone != nil {
+		if !claimed && b.onDone != nil {
 			b.onDone(snap)
 		}
 	}()
 	return t.ID
+}
+
+// BackgroundClaim is a turn's hold on the background runs it starts. While
+// the claim is held, a run that finishes is kept for the turn (Take) instead
+// of going to the owner's onDone, so its result reaches the model inside the
+// turn that asked for it; waitFor blocks until none are left running. Release
+// gives everything still outstanding back to the owner's route, as if there
+// had been no claim — which is what a turn that is stopped must do, since
+// nothing of it is left to hear the result.
+//
+// It is what lets a goal round wait for the sub-agents it split its steps
+// between (docs/swarm.md): without it a round ended while they were still
+// changing files, and the next round started on a tree half-way through.
+type BackgroundClaim struct {
+	b        *Background
+	running  int              // claimed tasks still going; guarded by b.mu
+	done     []BackgroundTask // finished, not yet taken; guarded by b.mu
+	released bool             // guarded by b.mu
+	wake     chan struct{}
+}
+
+// Claim starts a hold on the runs started through it.
+func (b *Background) Claim() *BackgroundClaim {
+	return &BackgroundClaim{b: b, wake: make(chan struct{}, 1)}
+}
+
+// signal wakes a waitFor; called with b.mu held.
+func (c *BackgroundClaim) signal() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Start runs work on the claim's runner, held by the claim. It implements
+// tools.BackgroundRunner.
+func (c *BackgroundClaim) Start(label string, work func(ctx context.Context, progress func(string)) (string, error)) string {
+	return c.b.start(label, work, c)
+}
+
+// Running returns the ids of the claimed runs still going, oldest first.
+func (c *BackgroundClaim) Running() []string {
+	c.b.mu.Lock()
+	defer c.b.mu.Unlock()
+	var ids []string
+	for _, t := range c.b.tasks {
+		if t.claim == c {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
+}
+
+// Take returns the claimed runs that have finished since the last Take,
+// marked Delivered. The owner's onDone is called for each (Delivered set), so
+// whatever shows running work can show them finished; delivering them to the
+// model is the caller's job.
+func (c *BackgroundClaim) Take() []BackgroundTask {
+	c.b.mu.Lock()
+	out := c.done
+	c.done = nil
+	c.b.mu.Unlock()
+	for i := range out {
+		out[i].Delivered = true
+		if c.b.onDone != nil {
+			c.b.onDone(out[i])
+		}
+	}
+	return out
+}
+
+// waitFor blocks until no claimed run is still going (idle), d has passed, or
+// ctx ends (its error). The one wait on a claim: the loop calls it in slices
+// of awaitPoll so that it can look for something the user sent in between.
+func (c *BackgroundClaim) waitFor(ctx context.Context, d time.Duration) (idle bool, err error) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
+		c.b.mu.Lock()
+		n := c.running
+		c.b.mu.Unlock()
+		if n == 0 {
+			return true, nil
+		}
+		select {
+		case <-c.wake:
+		case <-timer.C:
+			return false, nil
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// Release ends the hold: runs still going report to the owner's onDone when
+// they finish, and any finished but not taken are handed to it now. Runs
+// started through the claim after Release are not held. Safe to call twice.
+func (c *BackgroundClaim) Release() {
+	c.b.mu.Lock()
+	if c.released {
+		c.b.mu.Unlock()
+		return
+	}
+	c.released = true
+	for _, t := range c.b.tasks {
+		if t.claim == c {
+			t.claim = nil
+		}
+	}
+	c.running = 0
+	left := c.done
+	c.done = nil
+	c.b.mu.Unlock()
+	if c.b.onDone != nil {
+		for _, t := range left {
+			c.b.onDone(t)
+		}
+	}
 }
 
 // List returns every task this runner has started, oldest first.

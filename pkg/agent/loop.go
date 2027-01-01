@@ -262,6 +262,17 @@ type Options struct {
 	// spawned child never gets one: a background child of a background child
 	// would report to nobody.
 	Background tools.BackgroundRunner
+	// AwaitBackground, when non-nil, holds the background runs this Run starts
+	// (Background must then be a *Background, or anything with its Claim): one
+	// that finishes mid-run is handed to the model at the next request. It is
+	// asked when the Run is about to end; if it says true, a reply with no
+	// tool calls does not end the Run while any is still going — the loop says
+	// it is waiting and waits, and anything the user sends meanwhile
+	// (Interject) goes to the model at once without ending the wait. When it
+	// says false the runs are let go as if never held. Cancelling ctx ends the
+	// wait at once and gives the runs back to the runner's own onDone. A user
+	// halt skips the wait the same way.
+	AwaitBackground func() bool
 	// Spill is where clamped tool output is kept in full: the backstop cap,
 	// Bash's own clamp (via tools.Context.Spill) and microcompact's elisions
 	// all write here, so every truncation notice can name a file the model can
@@ -292,6 +303,10 @@ type Result struct {
 	// across the run: tokens served from cache (cheap) vs. tokens written to it.
 	CacheReadInputTokens     int64
 	CacheCreationInputTokens int64
+	// Subagents is what the sub-agents this run started cost, counted when
+	// each finishes. A background one that outlives the run (one it did not
+	// wait for: see Options.AwaitBackground) is not in it.
+	Subagents SubagentSpend
 	// Messages is the full conversation after the run (initial + this turn's
 	// exchanges), so a caller can carry it forward as InitialMessages for the
 	// next turn (used by the stream-json embedding frontend).
@@ -347,6 +362,25 @@ func New(provider api.Provider, registry *tools.Registry) *Loop {
 
 // Run executes the loop until the model stops calling tools or MaxTurns is hit.
 func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, error) {
+	// The turn's background runner: the caller's, held by a claim when the
+	// turn is to wait for what it starts, and always carrying the turn's
+	// spend ledger into each run (Run put it in ctx).
+	var claim *BackgroundClaim
+	if opts.Background != nil {
+		inner := opts.Background
+		if opts.AwaitBackground != nil {
+			if c, ok := inner.(interface{ Claim() *BackgroundClaim }); ok {
+				claim = c.Claim()
+				defer claim.Release()
+				inner = claim
+			}
+		}
+		if ledger, _ := ctx.Value(spendKey{}).(*spendLedger); ledger != nil {
+			opts.Background = turnBackground{inner: inner, ledger: ledger}
+		} else {
+			opts.Background = inner
+		}
+	}
 	maxTokens, maxTokensSource := opts.MaxTokens, opts.MaxTokensSource
 	fallbackNext := 0 // next index into opts.FallbackModels
 	if maxTokens <= 0 {
@@ -482,6 +516,33 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	// typed again.
 	defer announcePlan(opts.Plan, emit, &plans)
 	wrapUp := false // a sub-agent out of turns is on its one request to report
+	// steer is a poll point: what the user typed, and the results of this
+	// turn's claimed background runs that have finished, go in as one user
+	// message. held is what the user sent while the turn waited for its runs
+	// (awaitClaimed): already taken from Interject, so it goes in first.
+	var held Interjection
+	steer := func() {
+		in := held
+		held = Interjection{}
+		if in.Empty() {
+			in = pollInterjection(opts)
+		}
+		msg, ok := steerMessage(in)
+		if bg, has := claimedMessage(claim); has {
+			if ok {
+				bg.Content = append(bg.Content, msg.Content...)
+			}
+			msg, ok = bg, true
+		}
+		if ok {
+			messages = append(messages, msg)
+			rec("user", msg)
+		}
+		if ok && !in.Empty() && emit != nil {
+			emit(Event{Type: EventSteer, Content: in.Text})
+		}
+		halted = halted || in.Halt
+	}
 	for {
 		res.NumTurns++
 
@@ -493,16 +554,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// A correction the user typed mid-turn goes in before the request is
 		// built, so the model sees it while deciding what to do next rather
 		// than after it has done it. See steer.go.
-		if in := pollInterjection(opts); !in.Empty() {
-			if msg, ok := steerMessage(in); ok {
-				messages = append(messages, msg)
-				rec("user", msg)
-				if emit != nil {
-					emit(Event{Type: EventSteer, Content: in.Text})
-				}
-			}
-			halted = halted || in.Halt
-		}
+		steer()
 
 		available, terr := currentTools()
 		if terr != nil {
@@ -790,6 +842,20 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		if len(toolUses) == 0 {
 			// Final (tool-less) answer: structurally fine on its own, record now.
 			rec("assistant", assistant)
+			if !halted && !wrapUp {
+				// Not while sub-agents it started are still at work: it waits,
+				// and their results — or what the user sends meanwhile — are
+				// the next request (steer, at the top).
+				more, in, err := awaitClaimed(ctx, claim, opts, emit)
+				if err != nil {
+					res.Messages = messages
+					return res, err
+				}
+				if more {
+					held = in
+					continue
+				}
+			}
 			res.Messages = messages
 			if halted {
 				res.StopReason = "user_halt"
@@ -872,16 +938,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// is the other place a user message can be appended without splitting a
 		// tool_use/tool_result pair — and it is the one that matters, because a
 		// long turn is mostly tool batches, not turn boundaries.
-		if in := pollInterjection(opts); !in.Empty() {
-			if msg, ok := steerMessage(in); ok {
-				messages = append(messages, msg)
-				rec("user", msg)
-				if emit != nil {
-					emit(Event{Type: EventSteer, Content: in.Text})
-				}
-			}
-			halted = halted || in.Halt
-		}
+		steer()
 		if halted {
 			// One more request so the model can report what it finished, then
 			// stop. Ending here instead would leave the user to work out what
@@ -891,6 +948,30 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 
 		if outOfTurns && !wrapUp {
 			res.StopReason = "max_turns"
+			// No request is left to hand the model its sub-agents' results,
+			// but the run still does not end under them: they are waited for
+			// and recorded, so the conversation carries them forward — and so
+			// does anything the user sends during the wait.
+			if !halted {
+				for {
+					more, in, err := awaitClaimed(ctx, claim, opts, emit)
+					if err != nil {
+						res.Messages = messages
+						return res, err
+					}
+					if msg, ok := steerMessage(in); ok {
+						messages = append(messages, msg)
+						rec("user", msg)
+					}
+					if !more || in.Empty() {
+						break
+					}
+				}
+				if msg, ok := claimedMessage(claim); ok {
+					messages = append(messages, msg)
+					rec("user", msg)
+				}
+			}
 			res.Messages = messages
 			return res, nil
 		}
