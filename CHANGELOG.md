@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.14.1 — 2027-01-01
+
 ### Fixed
 - **An open session picks up a replaced sign-in by itself.** The sign-in was
   read once at startup, so when Claude Code or another Klaudia replaced it,
