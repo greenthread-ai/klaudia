@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greenthread-ai/klaudia/internal/worktree"
 	"github.com/greenthread-ai/klaudia/pkg/agent"
 )
 
@@ -50,7 +51,7 @@ func (m *Model) swarmCommand(args []string) tea.Cmd {
 	}
 	m.appendLine(bannerStyle.Render(fmt.Sprintf("Swarm: up to %s at once.", countOf(limit, "sub-agent"))))
 	m.setState(stateRunning)
-	return m.startTurn(swarmPrompt(limit, task))
+	return m.startTurn(swarmPrompt(limit, task, worktree.Supported(m.ctx, m.sess.CWD)))
 }
 
 func swarmStatus(limit int, set bool) string {
@@ -60,7 +61,8 @@ func swarmStatus(limit int, set bool) string {
 	}
 	return fmt.Sprintf("Up to %s run at once.\n"+
 		"  /swarm <n>          change that for this session (1-%d)\n"+
-		"  /swarm [n] <task>   split a task between them", countOf(limit, "sub-agent"), agent.MaxParallelAgents)
+		"  /swarm [n] <task>   split a task between them: reading, or changes, each in\n"+
+		"                      a worktree of its own and merged back (needs git)", countOf(limit, "sub-agent"), agent.MaxParallelAgents)
 }
 
 // swarmPrompt asks for the split. It leaves the count to the task: told to use
@@ -68,7 +70,13 @@ func swarmStatus(limit int, set bool) string {
 // spells out come from the first live run: told "up to 5 running at once", the
 // model held its sixth part back until one had reported, and it sent read-only
 // sub-agents to the background, where each report cost a turn of its own.
-func swarmPrompt(limit int, task string) string {
+func swarmPrompt(limit int, task string, worktrees bool) string {
+	note := ""
+	if !worktrees {
+		note = "\n- This is not a git repository with a commit, so there are no worktrees: sub-agents that change files edit " +
+			"this directory itself, one at a time, and nothing is merged or can be undone with git. Use sub-agents for the " +
+			"reading, and make the changes yourself unless a part is large. Do not run git init unless asked to."
+	}
 	return fmt.Sprintf(`Work on this with a swarm of sub-agents:
 
 %s
@@ -77,5 +85,5 @@ Split it into independent parts and give each to its own sub-agent. %d run at on
 - Launch them together, as several Agent calls in one reply. Give each a short description that names its part: the user watches those.
 - Give each a complete, self-contained prompt with what to return. They cannot see this conversation or each other.
 - Use Explore or Plan for reading and research, without run_in_background: they run side by side anyway, and their reports reach you together. For parts that change files use general-purpose with run_in_background, and split them so that no two touch the same files.
-- When they have reported, check that the results agree, fill any gaps yourself, and give one combined answer.`, task, limit)
+- When they have reported, check that the results agree, fill any gaps yourself, and give one combined answer. Account for everything they reported: say what you left out and why.`, task, limit) + note
 }

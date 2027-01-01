@@ -38,6 +38,7 @@ type Spawner struct {
 	gate       Gate
 	hooks      Hooks
 	isolator   Isolator
+	sharedTree *agentSlots // held by a writing child that could not be isolated
 	effort     api.Effort
 	limits     api.ModelLimits
 	spill      tools.SpillStore
@@ -237,7 +238,7 @@ func NewSpawnerWithDeferred(provider api.Provider, base *tools.Registry, model a
 		copyDeferred[name] = ok
 	}
 	return &Spawner{provider: provider, base: base, model: model, permission: perm, approver: approver, maxTurns: maxTurns, deferredTools: copyDeferred,
-		slots: newAgentSlots(DefaultParallelAgents)}
+		slots: newAgentSlots(DefaultParallelAgents), sharedTree: newAgentSlots(1)}
 }
 
 // defaultSubagentMaxTurns bounds a sub-agent when the CLI sets no explicit
@@ -358,14 +359,30 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	// agents, which would buy them a checkout to do nothing in.
 	dir := s.workingDir
 	var ws Workspace
+	why := "not a git repository, or one with no commit yet"
 	if s.isolator != nil && !readOnly && writesFiles(childTools) {
 		switch w, err := s.isolator.Isolate(ctx, dir, subagentType); {
 		case err != nil:
+			why = err.Error()
 			reportf(progress, "  (sharing the working tree: %v)", err)
 		case w != nil:
 			ws, dir = w, w.Dir()
 			reportf(progress, "  ↳ isolated checkout %s", w.Dir())
 		}
+	}
+	// With nowhere of their own to write, children that change files take
+	// turns in the one tree, and the model is told: it may have split the work
+	// expecting each part to be merged back. A host with no isolator chose
+	// sharing and is left to it, and a research type is not held up (Mode is
+	// set, though bypass does not bind it).
+	shared := s.isolator != nil && ws == nil && t.Mode == "" && writesFiles(childTools)
+	if shared {
+		if err := s.sharedTree.acquire(ctx, func(int) {
+			reportf(progress, "waiting: no worktrees here, so sub-agents that change files take turns")
+		}); err != nil {
+			return "", err
+		}
+		defer s.sharedTree.release()
 	}
 	rewrite := func(s string) string {
 		if ws == nil {
@@ -459,6 +476,9 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		if ws != nil {
 			return partial, fmt.Errorf("%w (the sub-agent's changes are left in %s)", err, ws.Dir())
 		}
+		if shared {
+			return partial, fmt.Errorf("%w (it had no worktree, so anything it changed is already in the working directory)", err)
+		}
 		return partial, err
 	}
 	text := res.Text
@@ -469,6 +489,9 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeCleanupTimeout)
 		defer cancel()
 		text = s.collect(done, ws, text, progress)
+	}
+	if shared {
+		text += fmt.Sprintf(sharedTreeNote, why)
 	}
 	usage := subagentUsage(res, time.Since(started))
 	// Say so rather than passing back a truncated answer as if it were complete.
@@ -482,6 +505,11 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	}
 	return text + usage, nil
 }
+
+// sharedTreeNote tells the model there was no merge, so no conflict would have
+// been reported.
+const sharedTreeNote = "\n\n[No worktree could be made here (%s), " +
+	"so any changes were made directly in the working directory.]"
 
 // subagentUsage renders what a sub-agent run cost, appended to its result as
 // Claude Code appends one to a Task result, so the parent (and the user

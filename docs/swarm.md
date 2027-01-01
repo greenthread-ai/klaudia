@@ -23,6 +23,21 @@ sub-agents it is most of the time anyone wants to watch them.
 - **Not foreground sub-agents that write.** Each works in its own checkout and
   its changes are applied when it finishes. The next should start from them.
 
+Each that writes has a git worktree and its changes are merged back, one at a
+time (`docs/working-tree.md`), so several can run at once in the background.
+
+**Measured** (2027-01-01): of three launched in one reply, two usually failed to
+get a worktree and edited the shared directory instead. The name was the time
+to the second, looked up and then created. It is now claimed by creating it,
+and checkouts are made one at a time.
+
+**Without git there are no worktrees**, nor in a repository with no commit.
+Those sub-agents used to edit the one directory together, and only the progress
+line hinted at it. Now they take turns (`sharedTree` in the `Spawner`), each
+result says its changes were made in place, and the `Agent` description and the
+`/swarm` prompt say so beforehand. Reading still runs side by side. Setting
+`[subagents] worktree = false` is a choice to share, and is left alone.
+
 In bypass mode the read-only types are not held to it, but they still run
 together: the type decides, and their prompts still tell them not to write.
 
@@ -57,7 +72,9 @@ to the limit. **Measured** on the first live run (Opus 5.5, six parts, limit
 five): told "up to 5 running at once", the model held the sixth part back, and
 it put read-only sub-agents in the background, where each report costs a turn.
 The prompt now says that extra parts queue and that read-only ones belong in
-the foreground.
+the foreground. **Measured** on a later one (five-part audit): two findings
+from the sub-agents' reports were in neither the answer nor its list of dropped
+ones, so the prompt now asks for everything reported to be accounted for.
 
 The banner mentions `/swarm` in a git project of 300 or more tracked files, at
 most three times per machine, and not where it has already been used. The file

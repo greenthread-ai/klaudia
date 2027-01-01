@@ -144,6 +144,9 @@ const staleAfter = 7 * 24 * time.Hour
 // New cuts a checkout from root holding the same working state, and returns it.
 // label is a human hint used in the directory name (the sub-agent type).
 func New(ctx context.Context, root, label string) (*Tree, error) {
+	// One at a time, and not while another child's work is being applied: the
+	// seed would hold half of it.
+	defer lockRepo(root)()
 	dir, err := reserve(root, label)
 	if err != nil {
 		return nil, err
@@ -151,6 +154,7 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 	pruneStale(ctx, root, filepath.Dir(dir), staleAfter)
 
 	if _, err := run(ctx, root, nil, "worktree", "add", "--detach", "--quiet", dir, "HEAD"); err != nil {
+		_ = os.Remove(dir) // reserved, and still empty if git never got to it
 		return nil, fmt.Errorf("git worktree add: %w", err)
 	}
 	t := &Tree{Root: root, Dir: dir, aliases: aliases(dir)}
@@ -251,7 +255,7 @@ func (t *Tree) Changed(ctx context.Context) ([]string, error) {
 	return names, nil
 }
 
-// adoptLocks serialises adoption per repository.
+// adoptLocks serialises adoption, and making a checkout, per repository.
 //
 // Two children finishing at once would otherwise both run `git apply` against
 // one tree. For different files that is harmless, but for the same file each
@@ -360,7 +364,10 @@ func longestFirst(in []string) []string {
 // treats a plain path in $HOME as project work — a checkout under /etc-shaped
 // policy would ask the user to approve every write.
 //
-// The leaf itself must not exist: `git worktree add` insists on creating it.
+// The leaf is created here, empty, which `git worktree add` accepts. Only
+// looking for a free name let sub-agents launched together all find the same
+// one: one got the checkout, and the rest failed and shared the user's tree.
+// Measured 2027-01-01 with three launched in one reply.
 func reserve(root, label string) (string, error) {
 	base := filepath.Join(session.ConfigRoot(), "worktrees", session.EncodePath(root))
 	if err := os.MkdirAll(base, 0o755); err != nil {
@@ -378,8 +385,11 @@ func reserve(root, label string) (string, error) {
 		if i > 0 {
 			dir = filepath.Join(base, fmt.Sprintf("%s-%s-%d", slug, stamp, i))
 		}
-		if _, err := os.Lstat(dir); errors.Is(err, os.ErrNotExist) {
+		switch err := os.Mkdir(dir, 0o755); {
+		case err == nil:
 			return dir, nil
+		case !errors.Is(err, os.ErrExist):
+			return "", fmt.Errorf("worktree directory: %w", err)
 		}
 	}
 	return "", errors.New("no free worktree directory")

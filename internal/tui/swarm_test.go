@@ -75,3 +75,13 @@ func TestStartupTipShowsInTheBanner(t *testing.T) {
 		t.Errorf("banner lacks the tip:\n%s", stripANSI(m.introText()))
 	}
 }
+
+// Without git the prompt says that changes cannot be split between worktrees.
+func TestSwarmPromptWithoutWorktrees(t *testing.T) {
+	if p := swarmPrompt(5, "x", false); !strings.Contains(p, "there are no worktrees") || !strings.Contains(p, "Do not run git init") {
+		t.Errorf("not told:\n%s", p)
+	}
+	if p := swarmPrompt(5, "x", true); strings.Contains(p, "no worktrees") {
+		t.Errorf("told in a repository:\n%s", p)
+	}
+}

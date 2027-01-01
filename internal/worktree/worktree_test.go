@@ -392,3 +392,32 @@ func TestConcurrentAdoptionOfOneFilePicksAWinner(t *testing.T) {
 		t.Errorf("a.txt = %q, which is neither child's version", got)
 	}
 }
+
+// Sub-agents launched in one reply ask for a checkout at the same instant.
+// They used to settle on one name, and all but one went without.
+func TestCheckoutsMadeTogether(t *testing.T) {
+	root := repo(t)
+	const n = 6
+	dirs, errs := make([]string, n), make([]error, n)
+	var wg sync.WaitGroup
+	for i := range n {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			tree, err := New(context.Background(), root, "general-purpose")
+			if errs[i] = err; err == nil {
+				dirs[i] = tree.Dir
+			}
+		}()
+	}
+	wg.Wait()
+	seen := map[string]bool{}
+	for i := range n {
+		if errs[i] != nil {
+			t.Errorf("checkout %d: %v", i, errs[i])
+		} else if seen[dirs[i]] {
+			t.Errorf("checkout %d shares %s", i, dirs[i])
+		}
+		seen[dirs[i]] = true
+	}
+}

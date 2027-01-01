@@ -5,6 +5,29 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **A repository could run a program through Klaudia's own `git status`.** The
+  check for changed files around each command skipped the guard the other
+  automatic git calls use, so a `core.fsmonitor` in the repository's config ran,
+  outside the sandbox.
+- **Plan mode no longer calls these read-only**: `git log --output=f`,
+  `git grep -O`, `rg --pre`, `sed 'w f'`, `sed -I`, `uniq a b`, `go env -w`,
+  `echo x >&f`, `xargs -E cat rm` and similar. Files they write now reach the
+  host gate as well. Setting a variable such as `GIT_EXTERNAL_DIFF` or `PATH`
+  for a command asks. `git -C dir log` no longer does.
+- **Sub-agents launched together each get their worktree.** They were named by
+  the second, so several started at once chose the same name; one got it and the
+  rest edited your working directory directly, with only a progress line to say
+  so.
+- **Sub-agents without git take turns changing files.** With no repository to
+  make worktrees from, they edited the same folder at once; now they go one at
+  a time and the model is told its changes were made in place.
+
+### Changed
+- `/swarm` asks for every reported finding to be accounted for.
+- The approval card and `docs/hooks.md` say that approving a hook or MCP server
+  does not cover later edits to a script it runs.
+
 ## v0.11.1 — 2027-01-01
 
 ### Fixed

@@ -9,7 +9,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/anthropics/anthropic-sdk-go"
 
@@ -303,6 +306,70 @@ func TestWritesFiles(t *testing.T) {
 			}
 			if got := writesFiles(tools.NewRegistry(ts...)); got != tt.want {
 				t.Errorf("writesFiles(%v) = %v, want %v", tt.tools, got, tt.want)
+			}
+		})
+	}
+}
+
+// busyProvider records how many sub-agents were talking to it at once.
+type busyProvider struct {
+	t         *testing.T
+	now, most atomic.Int32
+}
+
+func (p *busyProvider) StreamTurn(_ context.Context, _ anthropic.BetaMessageNewParams, sink api.StreamSink) (anthropic.BetaMessage, error) {
+	n := p.now.Add(1)
+	defer p.now.Add(-1)
+	for m := p.most.Load(); n > m && !p.most.CompareAndSwap(m, n); m = p.most.Load() {
+	}
+	time.Sleep(300 * time.Millisecond)
+	if sink.OnText != nil {
+		sink.OnText("done")
+	}
+	return textTurn(p.t, "done"), nil
+}
+
+// Without git there are no worktrees: sub-agents that change files go one at a
+// time, and the model is told nothing was merged. Research, a repository, and a
+// host that chose sharing are not held up.
+func TestWritersTakeTurnsWithoutWorktrees(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		worktrees bool
+		repo      bool
+		agent     string
+		turns     bool
+	}{
+		{name: "no repository", worktrees: true, agent: "general-purpose", turns: true},
+		{name: "research", worktrees: true, agent: "Explore"},
+		{name: "a repository", worktrees: true, repo: true, agent: "general-purpose"},
+		{name: "sharing by choice", agent: "general-purpose"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tc.repo {
+				dir = gitRepo(t)
+			}
+			p := &busyProvider{t: t}
+			s := newTestSpawner(p, tools.NewRegistry(namedStub("Write"), namedStub("Bash")), "claude-opus-4-8", bypassPerm(), nil, 3).
+				WithWorkingDir(dir).WithIsolator(testIsolator(tc.worktrees))
+			var wg sync.WaitGroup
+			for range 3 {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					text, err := s.Spawn(context.Background(), tc.agent, "go", nil)
+					if err != nil {
+						t.Errorf("Spawn: %v", err)
+					}
+					if told := strings.Contains(text, "No worktree could be made"); told != tc.turns {
+						t.Errorf("told of no worktree = %v:\n%s", told, text)
+					}
+				}()
+			}
+			wg.Wait()
+			if most := p.most.Load(); (most == 1) != tc.turns {
+				t.Errorf("%d ran at once", most)
 			}
 		})
 	}

@@ -108,6 +108,9 @@ func (a *Agent) Description(context.Context) (string, error) {
 			strings.Join(together, " or ") + " sub-agents in one reply: they run at the same time. Give each a " +
 			"description that names its part. Do a quick lookup yourself. ")
 	}
+	b.WriteString("Where the working directory is a git repository with a commit, a sub-agent that changes files " +
+		"normally works in a git worktree of its own and its changes are merged back when it finishes. " +
+		"Elsewhere it edits the working directory itself, one such sub-agent at a time. ")
 	b.WriteString("Set run_in_background for independent work you do not need before your next step — " +
 		"several can run at once — then carry on: each result arrives as a message when it is done, " +
 		"so do not wait for it or poll.")
