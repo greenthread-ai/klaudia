@@ -55,6 +55,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/greenthread-ai/klaudia/internal/session"
@@ -161,10 +162,14 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Claimed before anything else, so no other process's prune can take it
+	// for abandoned; the baseline is added once there is one.
+	_ = writeOwner(dir, "")
 	pruneStale(ctx, root, filepath.Dir(dir), staleAfter)
 
 	if _, err := run(ctx, root, nil, "worktree", "add", "--detach", "--quiet", dir, "HEAD"); err != nil {
 		_ = os.Remove(dir) // reserved, and still empty if git never got to it
+		_ = os.Remove(ownerFile(dir))
 		return nil, fmt.Errorf("git worktree add: %w", err)
 	}
 	t := &Tree{Root: root, Dir: dir, aliases: aliases(dir)}
@@ -174,6 +179,7 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 		_ = t.Remove(ctx)
 		return nil, err
 	}
+	_ = writeOwner(dir, t.base)
 	return t, nil
 }
 
@@ -327,6 +333,7 @@ func (t *Tree) Adopt(ctx context.Context) (Report, error) {
 // is a tidiness problem, and failing a sub-agent that has already done its work
 // to report one would be a worse trade.
 func (t *Tree) Remove(ctx context.Context) error {
+	defer os.Remove(ownerFile(t.Dir)) //nolint:errcheck // nothing to own any more
 	if _, err := run(ctx, t.Root, nil, "worktree", "remove", "--force", t.Dir); err == nil {
 		return nil
 	}
@@ -405,7 +412,25 @@ func reserve(root, label string) (string, error) {
 	return "", errors.New("no free worktree directory")
 }
 
-// pruneStale removes checkouts abandoned by earlier runs.
+// pruneStale clears checkouts abandoned by earlier runs — only those with
+// nothing to lose.
+//
+// It used to delete every checkout older than age. But a checkout outlives its
+// run on purpose when the work in it never reached the user's tree — the
+// sub-agent failed, was interrupted, or its changes conflicted — and the error
+// the user saw said where it was; a week later the work was gone. So a
+// checkout is cleared only when all of these are known:
+//
+//   - its owner record names a process that is not running (a live one, even
+//     another Klaudia, is still using it; no record, or one that cannot be
+//     read, and it is kept — that includes checkouts made before owners were
+//     recorded);
+//   - HEAD is still the baseline it was cut at, so nothing was committed; and
+//   - git reports no change in it, untracked files included.
+//
+// Anything git cannot answer about is kept: losing work is the failure this
+// exists to prevent, and a directory left behind is only disk. An empty
+// directory (a reservation git never filled) holds nothing and is removed.
 func pruneStale(ctx context.Context, root, base string, age time.Duration) {
 	entries, err := os.ReadDir(base)
 	if err != nil {
@@ -421,12 +446,90 @@ func pruneStale(ctx context.Context, root, base string, age time.Duration) {
 		if err != nil || info.ModTime().After(cutoff) {
 			continue
 		}
-		if os.RemoveAll(filepath.Join(base, e.Name())) == nil {
-			removed = true
+		dir := filepath.Join(base, e.Name())
+		if os.Remove(dir) == nil { // only succeeds when empty
+			_ = os.Remove(ownerFile(dir))
+			continue
 		}
+		if !abandonedClean(ctx, dir) {
+			continue
+		}
+		if _, err := run(ctx, root, nil, "worktree", "remove", "--force", dir); err != nil {
+			if os.RemoveAll(dir) != nil {
+				continue
+			}
+		}
+		_ = os.Remove(ownerFile(dir))
+		removed = true
 	}
 	if removed {
 		run(ctx, root, nil, "worktree", "prune") //nolint:errcheck // best effort
+	}
+}
+
+// abandonedClean reports whether the checkout at dir is known to be unowned
+// and to hold nothing beyond its baseline. Every doubt answers false.
+func abandonedClean(ctx context.Context, dir string) bool {
+	pid, baseline, ok := readOwner(dir)
+	if !ok || baseline == "" {
+		return false
+	}
+	if alive, known := processAlive(pid); alive || !known {
+		return false
+	}
+	head, err := run(ctx, dir, nil, "rev-parse", "HEAD")
+	if err != nil || strings.TrimSpace(string(head)) != baseline {
+		return false
+	}
+	status, err := run(ctx, dir, nil, "status", "--porcelain", "--untracked-files=all")
+	return err == nil && len(bytes.TrimSpace(status)) == 0
+}
+
+// ownerFile is where a checkout's owner is recorded: beside it, not in it,
+// where it would read as a change the child made.
+func ownerFile(dir string) string { return dir + ".owner" }
+
+// writeOwner records this process as the checkout's owner, with its baseline
+// commit once there is one.
+func writeOwner(dir, baseline string) error {
+	return os.WriteFile(ownerFile(dir), []byte(fmt.Sprintf("%d\n%s\n", os.Getpid(), baseline)), 0o644)
+}
+
+// readOwner reads a checkout's owner record: the owner's pid and the
+// baseline. ok is false when there is none or it does not parse.
+func readOwner(dir string) (pid int, baseline string, ok bool) {
+	body, err := os.ReadFile(ownerFile(dir))
+	if err != nil {
+		return 0, "", false
+	}
+	lines := strings.Split(strings.TrimSpace(string(body)), "\n")
+	pid, err = strconv.Atoi(strings.TrimSpace(lines[0]))
+	if err != nil || pid <= 0 {
+		return 0, "", false
+	}
+	if len(lines) > 1 {
+		baseline = strings.TrimSpace(lines[1])
+	}
+	return pid, baseline, true
+}
+
+// processAlive reports whether pid is a running process, and whether that
+// could be told at all. A process that exists but is not ours (EPERM) is
+// alive. Where signal 0 is not supported (Windows), it is not known — and an
+// unknown owner keeps its checkout. A reused pid reads as alive, which keeps
+// a checkout a while longer; never the other way round.
+var processAlive = func(pid int) (alive, known bool) {
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false, false
+	}
+	switch err := p.Signal(syscall.Signal(0)); {
+	case err == nil, errors.Is(err, syscall.EPERM):
+		return true, true
+	case errors.Is(err, os.ErrProcessDone):
+		return false, true
+	default:
+		return false, false
 	}
 }
 

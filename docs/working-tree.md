@@ -171,8 +171,23 @@ success twice and kept one version.
 
 A failed or interrupted sub-agent keeps its checkout, and the error says where
 it is. Half a change applied to your tree is the outcome isolation exists to
-prevent, and nobody has looked at what that child left behind. Abandoned
-checkouts are pruned after seven days, lazily, the next time one is created.
+prevent, and nobody has looked at what that child left behind.
+
+Checkouts older than seven days are cleared lazily, the next time one is
+created — but only one with nothing to lose. It used to be every checkout that
+age, so the work in a failed, interrupted or conflicted child's checkout, which
+never reached your tree, was deleted a week later. Now each checkout has an
+owner record beside it (`<checkout>.owner`: the owning process and the baseline
+commit; beside, not inside, where it would read as a change), and a checkout
+is cleared only when all three are known: its owner is not running (a live one,
+another Klaudia included, is still using it), HEAD is still the baseline, and
+`git status` shows nothing, untracked files included. Anything that cannot be
+determined — no owner record (checkouts made before there were records), no
+baseline in it, a process whose liveness cannot be checked (Windows), git
+unable to read the checkout — keeps it: a directory left behind is only disk.
+An empty reservation git never filled is removed. Finding and recovering such
+leftover work is not automated yet; a checkout kept this way is yours to look
+at or delete.
 
 ### Two sharp edges
 

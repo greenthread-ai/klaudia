@@ -58,6 +58,12 @@ port mirrors (see `internal/version`).
   nothing on stdout or stderr; it now says on stderr that it stopped at the
   limit with the work unfinished. The exit code and the json output are
   unchanged.
+- **Old sub-agent checkouts are no longer deleted with work in them.** Every
+  checkout older than seven days was removed, including one kept because its
+  sub-agent failed, was interrupted or conflicted, so that work was lost. Now
+  only a checkout with nothing to lose is cleared: its owner process is not
+  running, nothing was committed past its baseline, and it has no changes.
+  When any of that cannot be determined, it is kept.
 
 ## v0.12.0 — 2027-01-01
 
