@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 
+	"github.com/greenthread-ai/klaudia/internal/trust"
 	"github.com/greenthread-ai/klaudia/internal/worktree"
 	"github.com/greenthread-ai/klaudia/pkg/agent"
 )
@@ -35,12 +36,24 @@ func (gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Works
 
 type gitWorkspace struct{ t *worktree.Tree }
 
-func (w gitWorkspace) Dir() string                      { return w.t.Dir }
+func (w gitWorkspace) Dir() string    { return w.t.Dir }
+func (w gitWorkspace) Origin() string { return w.t.Root }
+
+// Ignored says whether a path in the checkout the worktree was cut from is
+// git-ignored there, so a sub-agent can read it at its original path.
+func (w gitWorkspace) Ignored(path string) bool { return w.t.Ignored(context.Background(), path) }
+
+// commandOnlyReads is the spawner's test for a shell command that cannot
+// change anything: plan mode's classifier, whose "unclear" counts as a write.
+func commandOnlyReads(cmd string) bool {
+	m, _ := trust.InspectCommand(cmd)
+	return m == trust.MutationNone
+}
 func (w gitWorkspace) Rewrite(s string) string          { return w.t.Rewrite(s) }
 func (w gitWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx) }
 
 func (w gitWorkspace) Adopt(ctx context.Context) (agent.AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)
 	return agent.AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty(),
-		Applied: rep.AdoptedIn(w.t.Root)}, err
+		Applied: rep.AdoptedIn(w.t.Root), Commits: rep.Commits}, err
 }

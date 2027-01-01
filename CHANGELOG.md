@@ -54,6 +54,24 @@ port mirrors (see `internal/version`).
   reply you read stays the turn's result for `-p`, sub-agent reports and the
   goal loop. Skipped for halted, cancelled or out-of-turns turns and for
   sub-agents.
+- **A sub-agent with a worktree stays in it.** Given the main checkout's
+  absolute path in its prompt, a sub-agent edited and committed there instead
+  of in its own worktree, so several at once could overwrite each other. The
+  parent checkout's paths are now mapped onto the worktree, in the prompt and
+  in the paths and commands its tools are given. A sub-agent deliberately
+  sent to some other directory is left alone, and so is one sent into a
+  separate checkout nested in the repository (another git worktree, a
+  submodule, a nested repository), even one created after it started. A
+  git-ignored file such as `.env`, which a worktree does not have, can still
+  be read at its original path; a write or edit to it stays in the worktree
+  and never reaches your copy.
+- **The lead is told when a sub-agent's commits did not come back.** The
+  merge from a worktree brings back a sub-agent's changes, uncommitted, but not
+  its commits, so the hashes in its report pointed at nothing you had. The
+  note the lead gets now lists those commits, says they were not carried over,
+  and says to commit the changes itself if the task asked for a commit. A
+  sub-agent in a worktree is no longer told to commit to save its work as its
+  turns run out.
 - **`klaudia -p` says when it stops at `--max-turns`.** It exited 3 with
   nothing on stdout or stderr; it now says on stderr that it stopped at the
   limit with the work unfinished. The exit code and the json output are

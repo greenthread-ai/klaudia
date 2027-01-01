@@ -2,6 +2,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -100,8 +102,8 @@ func TestMainLoopIsNotToldTurnsLeft(t *testing.T) {
 // last call is short and says to stop.
 func TestTurnsLeftNoteSaysWhatToDo(t *testing.T) {
 	var msg anthropic.BetaMessageParam
-	tellTurnsLeft(&msg, 10, 50)
-	tellTurnsLeft(&msg, 2, 50)
+	tellTurnsLeft(&msg, 10, 50, false)
+	tellTurnsLeft(&msg, 2, 50, false)
 	first, last := msg.Content[0].OfText.Text, msg.Content[1].OfText.Text
 	for _, want := range []string{"10 of your 50 turns left", "safe state", "commit if your task asked", "handover", "exact command"} {
 		if !strings.Contains(first, want) {
@@ -118,11 +120,48 @@ func TestTurnsLeftNoteSaysWhatToDo(t *testing.T) {
 	}
 }
 
+// In a worktree, committing saves nothing: the changes go back to the lead
+// uncommitted and the commits are not carried over. So a sub-agent there is
+// not told to commit to save its work, nor to cite commit hashes in its
+// handover; it is told where its work goes.
+func TestWorktreeSubagentIsToldItsWorkGoesBackUncommitted(t *testing.T) {
+	root := gitRepo(t)
+	file := filepath.Join(root, "a.txt")
+	if err := os.WriteFile(file, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := &loopingProvider{turn: toolUseTurn(t, "tu1", "Read", map[string]any{"file_path": file})}
+	s := newTestSpawner(p, tools.NewRegistry(&readTool{}, &absWriteTool{}), "claude-opus-4-8", bypassPerm(), nil, 12).
+		WithWorkingDir(root).WithIsolator(testIsolator(true))
+	if _, err := s.Spawn(context.Background(), "general-purpose", "loop", nil); err != nil {
+		t.Fatal(err)
+	}
+	var notes []string
+	for _, req := range p.msgs {
+		for _, n := range lastUserTexts(req) {
+			if IsContextNote(n) && (strings.Contains(n, "turns left") || strings.Contains(n, "used all")) {
+				notes = append(notes, n)
+			}
+		}
+	}
+	if len(notes) < 2 {
+		t.Fatalf("notes = %d, want the warning and the wrap-up", len(notes))
+	}
+	for _, n := range notes {
+		if strings.Contains(n, "commit if your task asked you to commit") || strings.Contains(n, "(or the commits you made)") {
+			t.Errorf("a worktree sub-agent was told to save its work by committing:\n%s", n)
+		}
+		if !strings.Contains(n, "uncommitted") || !strings.Contains(n, "not carried over") {
+			t.Errorf("a worktree sub-agent was not told where its work goes:\n%s", n)
+		}
+	}
+}
+
 // Out of turns, the last report is a handover another agent could pick up
 // cold.
 func TestOutOfTurnsAsksForAHandover(t *testing.T) {
 	var msg anthropic.BetaMessageParam
-	tellOutOfTurns(&msg, 50)
+	tellOutOfTurns(&msg, 50, false)
 	text := msg.Content[0].OfText.Text
 	for _, want := range []string{"handover", "done", "not done", "branch", "worktree", "uncommitted",
 		"exact command", "output", "next step"} {

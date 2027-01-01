@@ -180,6 +180,34 @@ func TestPruneClearsAnEmptyReservation(t *testing.T) {
 	}
 }
 
+// Adopt lists the commits the child made: their changes come back, the
+// commits do not, and the lead must be told which they were.
+func TestAdoptListsTheChildsCommits(t *testing.T) {
+	gitAvailable(t)
+	root := repo(t)
+	tr, err := New(context.Background(), root, "general-purpose")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tr.Remove(context.Background()) //nolint:errcheck
+	write(t, tr.Dir, "feature.go", "package x\n")
+	git(t, tr.Dir, "add", "-A")
+	git(t, tr.Dir, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "add the feature")
+	rep, err := tr.Adopt(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rep.Commits) != 1 || !strings.HasSuffix(rep.Commits[0], " add the feature") {
+		t.Errorf("commits = %q", rep.Commits)
+	}
+	if len(rep.Adopted) != 1 || rep.Adopted[0] != "feature.go" {
+		t.Errorf("adopted = %q: the committed change did not come back", rep.Adopted)
+	}
+	if !exists(filepath.Join(root, "feature.go")) {
+		t.Error("feature.go is not in the parent's tree")
+	}
+}
+
 // A new checkout records its owner and baseline, and Remove clears the record.
 func TestCheckoutRecordsItsOwner(t *testing.T) {
 	gitAvailable(t)

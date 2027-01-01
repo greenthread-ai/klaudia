@@ -189,6 +189,61 @@ An empty reservation git never filled is removed. Finding and recovering such
 leftover work is not automated yet; a checkout kept this way is yours to look
 at or delete.
 
+### It stays in its checkout
+
+A checkout only isolates a child that works in it. **Found live:** the lead
+wrote the main checkout's absolute path into a child's prompt, and the child
+edited and committed there, not in its worktree — several at once overwrite
+each other, and the merge back finds nothing. So the spawner maps the parent's
+checkout onto the child's (`pkg/agent/relocate.go`): in the prompt, with a note
+saying why the paths differ from the ones the lead wrote, and in the
+`file_path`, `path`, `notebook_path`, `cwd` and `command` inputs of every tool
+call, before the gate and the tool see them. Matches are whole paths — a
+checkout at `~/src/app` is not in `~/src/app2`, nor in a longer path that only
+ends in `src/app` — in either the given or the symlink-resolved
+spelling, and a path already inside the worktree is left alone. A file's
+*content* is never rewritten, and a directory outside the checkout, one a child
+was deliberately sent to, is not touched. It applies to a `Workspace` that
+reports where it was cut from (`Origin()`, optional so embedders' types keep
+compiling); Klaudia's does.
+
+Two more places are deliberate destinations, and are left as written:
+
+- **A separate checkout nested under the parent's** — another git worktree, a
+  submodule, a nested repository. **Found live:** the lead ran `git worktree
+  add .klaudia/wt/render -b gaps/render HEAD` in the repository and sent each
+  child there; mapping that path sent them to a folder in their own worktree
+  that did not exist. A nested checkout is known by a `.git` entry (directory
+  or file) in one of its directories, looked for when the path is used — so one
+  made after the child started counts, and a worktree path that stands for one
+  (because the prompt was mapped before it existed) is sent back to it. Tool
+  inputs, shell commands and the prompt alike.
+- **A git-ignored file, for reading.** Ignored files (`.env`, `node_modules`,
+  local data) are not copied into a checkout, so the mapped path names nothing;
+  **found live**, a child asked for a value in the project's `.env` could not
+  get it. A path the parent has, the worktree lacks, and git ignores
+  (`Ignored()`, optional on the `Workspace` like `Origin()`) is kept in the
+  prompt and in a *read*: a tool that only reads (Read, Glob, Grep, the
+  code-intelligence tools) or a shell command plan mode's classifier calls
+  read-only (`Spawner.WithReadOnlyCommand`). A write, an edit, or a command
+  that may write is mapped as always, so it cannot reach the parent's copy by
+  accident — and, being ignored, it is not merged back either, which the
+  prompt's note says. Without a classifier every command counts as a write.
+
+### Commits do not come back
+
+The merge is a diff against the baseline, so a child's committed changes come
+back with the rest — uncommitted, like the rest. Its commits do not: the
+checkout is removed, and the hashes in its report name nothing on the user's
+branches. Transferring them is deliberately not attempted (the parent's tree
+has moved on, and a cherry-pick there is a decision, not bookkeeping).
+Instead the lead's note lists them (`AdoptResult.Commits`, from `git log
+<baseline>..HEAD`) and says plainly that they were not carried over and to
+commit the changes itself if the task asked for a commit. A child in a
+checkout is told the same as its turns run out (`docs/swarm.md`): committing
+there saves nothing, so it is not asked to, and its handover describes what a
+commit contained rather than citing its hash.
+
 ### Two sharp edges
 
 - `.git` inside the checkout is a *file* pointing into the main repository, not

@@ -290,6 +290,15 @@ type Options struct {
 	// Context.Conversation (a forked sub-agent starts from it). Set by Run,
 	// never by callers.
 	forkBase []anthropic.BetaMessageParam
+
+	// relocate maps the parent's checkout onto a sub-agent's worktree in the
+	// paths and commands its tools are given (relocate.go). Set by the
+	// Spawner, never by callers.
+	relocate *relocation
+	// worktree says a sub-agent works in a worktree of its own, whose changes
+	// go back uncommitted and whose commits do not: the turns-left and
+	// handover notes say so (outofturns.go). Set by the Spawner.
+	worktree bool
 }
 
 // Result is the outcome of a Run.
@@ -987,11 +996,11 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		outOfTurns := opts.MaxTurns > 0 && res.NumTurns >= opts.MaxTurns
 		wrapUp = outOfTurns && opts.SubAgent
 		if wrapUp {
-			tellOutOfTurns(&toolResultMsg, opts.MaxTurns)
+			tellOutOfTurns(&toolResultMsg, opts.MaxTurns, opts.worktree)
 		} else {
 			if opts.SubAgent && opts.MaxTurns > 0 {
 				if left := countdown.note(opts.MaxTurns-res.NumTurns, opts.MaxTurns); left > 0 {
-					tellTurnsLeft(&toolResultMsg, left, opts.MaxTurns)
+					tellTurnsLeft(&toolResultMsg, left, opts.MaxTurns, opts.worktree)
 				}
 			}
 			tellStaleSteps(messages, &toolResultMsg, opts.Plan)
@@ -1588,6 +1597,16 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 			if json.Unmarshal(fixed, &shown) == nil {
 				tu.Input = shown // report what will actually run
 			}
+		}
+	}
+	// A sub-agent with a worktree is kept in it: a path or command naming the
+	// parent's checkout is mapped onto the worktree before the gate, the
+	// permission check or the tool sees it (relocate.go).
+	if fixed, changed := opts.relocate.input(tu.Name, raw); changed {
+		raw = fixed
+		var shown any
+		if json.Unmarshal(fixed, &shown) == nil {
+			tu.Input = shown
 		}
 	}
 	if emit != nil {

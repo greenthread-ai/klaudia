@@ -197,11 +197,17 @@ prompt (`pkg/agent/outofturns.go`); the limit itself is unchanged.
   asked for that), start nothing it cannot finish, and leave turns for the
   handover. A budget large enough to be warned that early gets one last call
   at two turns left. Thresholds are crossed rather than hit, since a turn spent
-  waiting for background sub-agents has no tool batch to carry a note.
+  waiting for background sub-agents has no tool batch to carry a note. A
+  sub-agent in a worktree of its own is told something different about saving:
+  its changes go back to the lead uncommitted when it stops, and commits made
+  there are not carried over (`docs/working-tree.md`), so it is told not to
+  spend turns committing, and to say in its report if a commit was asked for —
+  the lead's note then tells the lead to make it.
 - **Handover.** The wrap-up asks for the final report as a handover another
   agent could pick up cold: done, not done, where the work is (branch,
   worktree, uncommitted files or commits), the exact failing command and its
-  output, and the next step.
+  output, and the next step. In a worktree, "where" is which files it changed,
+  and what a commit contained rather than its hash, which will name nothing.
 - **The lead's note.** A stopped sub-agent's result opens by saying its work
   is unfinished, that the report is its handover, and that the lead can finish
   it or give the handover to a fresh sub-agent; nothing is started

@@ -173,7 +173,8 @@ func withAgentTool(base *tools.Registry, provider api.Provider, model anthropic.
 		WithHints(config.Hints).
 		WithWorkingDir(workingDir).
 		WithGate(gateFor(host)).
-		WithIsolator(isolator(worktrees))
+		WithIsolator(isolator(worktrees)).
+		WithReadOnlyCommand(commandOnlyReads)
 
 	infos := make([]tools.AgentTypeInfo, 0)
 	for _, t := range subagent.Builtin() {

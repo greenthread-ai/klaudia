@@ -86,6 +86,11 @@ type Report struct {
 	// Conflicted are paths left behind because the parent's copy no longer
 	// matches what the child started from.
 	Conflicted []string
+	// Commits are the commits the child made in its checkout ("<short hash>
+	// <subject>", newest first). They are not transferred: their changes are
+	// among Adopted, uncommitted, and the hashes are on no branch of the
+	// parent's.
+	Commits []string
 }
 
 // Empty reports whether the child changed nothing.
@@ -295,7 +300,33 @@ func lockRepo(root string) func() {
 // touches files only, so the user's staging area is exactly as they left it.
 func (t *Tree) Adopt(ctx context.Context) (Report, error) {
 	defer lockRepo(t.Root)()
+	rep, err := t.adopt(ctx)
+	rep.Commits = t.commitsBeyondBase(ctx)
+	return rep, err
+}
 
+// commitsBeyondBase are the commits the child made in the checkout, newest
+// first, as "<short hash> <subject>". Their changes come back with the rest
+// (adopt diffs against the baseline, not HEAD); the commits do not — see
+// Report.Commits.
+func (t *Tree) commitsBeyondBase(ctx context.Context) []string {
+	if t.base == "" {
+		return nil
+	}
+	out, err := run(ctx, t.Dir, nil, "log", "--format=%h %s", t.base+"..HEAD")
+	if err != nil {
+		return nil
+	}
+	var commits []string
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		if line != "" {
+			commits = append(commits, line)
+		}
+	}
+	return commits
+}
+
+func (t *Tree) adopt(ctx context.Context) (Report, error) {
 	names, err := t.Changed(ctx)
 	if err != nil {
 		return Report{}, err
@@ -343,6 +374,15 @@ func (t *Tree) Remove(ctx context.Context) error {
 	err := os.RemoveAll(t.Dir)
 	run(ctx, t.Root, nil, "worktree", "prune") //nolint:errcheck // best effort
 	return err
+}
+
+// Ignored reports whether path, absolute in the checkout the tree was cut
+// from, is git-ignored there. Ignored files are not copied into the tree
+// (seed), so a child reading one must read the parent's copy. Any failure
+// answers false: the caller then treats the path as an ordinary one.
+func (t *Tree) Ignored(ctx context.Context, path string) bool {
+	_, err := run(ctx, t.Root, nil, "check-ignore", "--quiet", "--", path)
+	return err == nil
 }
 
 // Rewrite maps checkout paths in text back to the parent repository.

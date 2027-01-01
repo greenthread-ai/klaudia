@@ -13,13 +13,27 @@ const (
 
 // handoverItems is what a sub-agent's last report must hold for another
 // agent to pick the work up cold: the stopped one's conversation goes nowhere,
-// so whatever is not in the report is lost.
-const handoverItems = "- Done: what you finished, and how you verified it.\n" +
-	"- Not done: what is left, and anything you found out that the next agent will need.\n" +
-	"- Where the work is: the branch, the worktree or directory you worked in, and which files " +
-	"you changed and left uncommitted (or the commits you made).\n" +
-	"- Failing: the exact command that failed and its output, if one did.\n" +
-	"- Next step: the one thing to do first."
+// so whatever is not in the report is lost. worktree is whether it works in a
+// worktree of its own, where the "where" is different (worktreeWhere).
+func handoverItems(worktree bool) string {
+	where := "- Where the work is: the branch, the worktree or directory you worked in, and which files " +
+		"you changed and left uncommitted (or the commits you made).\n"
+	if worktree {
+		where = "- Where the work is: which files you changed. " + worktreeWhere + " So say what any commit " +
+			"contained rather than citing its hash.\n"
+	}
+	return "- Done: what you finished, and how you verified it.\n" +
+		"- Not done: what is left, and anything you found out that the next agent will need.\n" +
+		where +
+		"- Failing: the exact command that failed and its output, if one did.\n" +
+		"- Next step: the one thing to do first."
+}
+
+// worktreeWhere is what happens to a worktree sub-agent's work, which the
+// notes must not contradict: the merge brings its changes back to the lead's
+// tree, committed or not, and drops its history (collect, commitsNote).
+const worktreeWhere = "You are in a git worktree of your own: when you stop, your changes are merged " +
+	"into the lead's working tree uncommitted, and commits you make here are not carried over."
 
 // tellOutOfTurns asks a sub-agent that has used its last turn for its
 // handover, in the message carrying its last tool results. The loop then
@@ -31,13 +45,13 @@ const handoverItems = "- Done: what you finished, and how you verified it.\n" +
 // result. And a report that says only what it found leaves the next agent to
 // rediscover where the work is and what broke, so it is asked for as a
 // handover. The main loop needs none of this, as its work is on the screen.
-func tellOutOfTurns(msg *anthropic.BetaMessageParam, limit int) {
+func tellOutOfTurns(msg *anthropic.BetaMessageParam, limit int, worktree bool) {
 	msg.Content = append(msg.Content, anthropic.NewBetaTextBlock(fmt.Sprintf(
 		"%s\nAn automatic note. You have used all %d of your turns, and any further tool call will not "+
 			"run. Reply now with your final report, written as a handover that another agent could pick up "+
 			"cold, without this conversation:\n%s\nIf you were asked for findings rather than changes, the "+
 			"same shape applies: what you found, what you did not get to, and where to look next.",
-		outOfTurnsHeader, limit, handoverItems)))
+		outOfTurnsHeader, limit, handoverItems(worktree))))
 }
 
 // turnsLeftWarnAt is how many turns a sub-agent has left when it is first
@@ -61,17 +75,24 @@ const turnsLastCall = 2
 // tellTurnsLeft tells a sub-agent how many of its turns are left, in the
 // message carrying its tool results, while there is still room to act on it.
 // The limit itself is unchanged, and so is the system prompt: it is a note
-// in the conversation, like the other automatic notes.
-func tellTurnsLeft(msg *anthropic.BetaMessageParam, left, limit int) {
+// in the conversation, like the other automatic notes. In a worktree of its
+// own, committing saves nothing (worktreeWhere), so it is not told to.
+func tellTurnsLeft(msg *anthropic.BetaMessageParam, left, limit int, worktree bool) {
+	save := "and save it: commit if your task asked you to commit, otherwise leave the files in place and say so."
+	last := "Save what you have (commit it if your task asked for that), then make your handover your reply."
+	if worktree {
+		save = "— that is what saves it. " + worktreeWhere + " So do not spend turns committing; if your task " +
+			"asked for a commit, say so in your report, and the lead will make it."
+		last = "Leave the files as they are — they go back to the lead uncommitted, and commits made here are " +
+			"not carried over — and make your handover your reply."
+	}
 	text := fmt.Sprintf("%s\nAn automatic note. You have %d of your %d turns left; after them no tool call "+
 		"will run. Plan to finish inside them. Bring the work to a safe state — nothing half-edited, the "+
-		"build passing or the failure understood — and save it: commit if your task asked you to commit, "+
-		"otherwise leave the files in place and say so. Do not start anything you cannot finish. If you "+
+		"build passing or the failure understood — %s Do not start anything you cannot finish. If you "+
 		"cannot finish, stop while there are turns left to write a handover as your final report:\n%s",
-		turnsLeftHeader, left, limit, handoverItems)
+		turnsLeftHeader, left, limit, save, handoverItems(worktree))
 	if left <= turnsLastCall {
-		text = fmt.Sprintf("%s\nAn automatic note. %d turns left: start nothing new. Save what you have "+
-			"(commit it if your task asked for that), then make your handover your reply.", turnsLeftHeader, left)
+		text = fmt.Sprintf("%s\nAn automatic note. %d turns left: start nothing new. %s", turnsLeftHeader, left, last)
 	}
 	msg.Content = append(msg.Content, anthropic.NewBetaTextBlock(text))
 }

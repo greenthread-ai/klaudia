@@ -50,12 +50,16 @@ func (gitTestIsolator) Isolate(ctx context.Context, root, label string) (Workspa
 
 type gitTestWorkspace struct{ t *worktree.Tree }
 
-func (w gitTestWorkspace) Dir() string                      { return w.t.Dir }
+func (w gitTestWorkspace) Dir() string    { return w.t.Dir }
+func (w gitTestWorkspace) Origin() string { return w.t.Root }
+func (w gitTestWorkspace) Ignored(path string) bool {
+	return w.t.Ignored(context.Background(), path)
+}
 func (w gitTestWorkspace) Rewrite(s string) string          { return w.t.Rewrite(s) }
 func (w gitTestWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx) }
 
 func (w gitTestWorkspace) Adopt(ctx context.Context) (AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)
 	return AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty(),
-		Applied: rep.AdoptedIn(w.t.Root)}, err
+		Applied: rep.AdoptedIn(w.t.Root), Commits: rep.Commits}, err
 }

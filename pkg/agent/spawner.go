@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -38,12 +39,14 @@ type Spawner struct {
 	gate       Gate
 	hooks      Hooks
 	isolator   Isolator
-	sharedTree *agentSlots // held by a writing child that could not be isolated
-	effort     api.Effort
-	limits     api.ModelLimits
-	spill      tools.SpillStore
-	fallbacks  []anthropic.Model
-	slots      *agentSlots // how many run at once (slots.go)
+	// readOnlyCommand tells a shell command that only reads (WithReadOnlyCommand).
+	readOnlyCommand func(cmd string) bool
+	sharedTree      *agentSlots // held by a writing child that could not be isolated
+	effort          api.Effort
+	limits          api.ModelLimits
+	spill           tools.SpillStore
+	fallbacks       []anthropic.Model
+	slots           *agentSlots // how many run at once (slots.go)
 }
 
 // SetDeferred replaces the deferred-tool set. A config reload can add or drop
@@ -128,6 +131,10 @@ type AdoptResult struct {
 	// Applied are the files that landed in the caller's tree, absolute. A
 	// conflicted file is not among them: it stayed as it was.
 	Applied []string
+	// Commits are the commits the child made in the workspace, newest first
+	// ("<short hash> <subject>"). Only their changes come back; the lead is
+	// told so (commitsNote).
+	Commits []string
 }
 
 // WithIsolator decides whether a sub-agent that can write gets a workspace
@@ -138,6 +145,16 @@ type AdoptResult struct {
 // paths, which an isolated copy would make wrong.
 func (s *Spawner) WithIsolator(iso Isolator) *Spawner {
 	s.isolator = iso
+	return s
+}
+
+// WithReadOnlyCommand gives the spawner a way to tell a shell command that
+// only reads from one that may write. A sub-agent with a worktree may then
+// read a git-ignored file at its original path in the parent's checkout from
+// the shell too (relocate.go); without it, every command counts as a write
+// and its paths are mapped into the worktree.
+func (s *Spawner) WithReadOnlyCommand(readOnly func(cmd string) bool) *Spawner {
+	s.readOnlyCommand = readOnly
 	return s
 }
 
@@ -393,6 +410,19 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		}
 		return ws.Rewrite(s)
 	}
+	// Paths the lead wrote into the prompt name its checkout; a sub-agent
+	// with a worktree is sent to the same places in that (relocate.go).
+	var reloc *relocation
+	if o, ok := ws.(workspaceOrigin); ok && ws != nil {
+		reloc = newRelocation(o.Origin(), ws.Dir())
+		if reloc != nil {
+			if ig, ok := ws.(workspaceIgnores); ok {
+				reloc.ignored = ig.Ignored
+			}
+			reloc.readOnlyCommand = s.readOnlyCommand
+		}
+		prompt = reloc.prompt(prompt)
+	}
 
 	// Relay the child's activity upward. Without an emitter the child ran
 	// completely dark: the frontend saw one Agent tool call and nothing until it
@@ -459,6 +489,8 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		Spill:          s.spill,
 		Hints:          s.hints,
 		FallbackModels: s.fallbacks,
+		relocate:       reloc,
+		worktree:       ws != nil,
 	}, emit)
 	// Counted whether it succeeded or not: a failed sub-agent spent tokens too.
 	recordSubagentSpend(ctx, res)
@@ -567,16 +599,41 @@ func (s *Spawner) collect(ctx context.Context, ws Workspace, text string, progre
 		// would destroy the only copy of work the user may want.
 		reportf(progress, "  ↳ %s", rep.Summary)
 		return text + fmt.Sprintf("\n\n[Working tree: %s. The sub-agent's versions of those files "+
-			"are in %s.]", rep.Summary, ws.Dir())
+			"are in %s.]", rep.Summary, ws.Dir()) + commitsNote(rep.Commits, ws.Dir())
 	}
 	if err := ws.Remove(ctx); err != nil {
 		reportf(progress, "  (left the sub-agent's checkout at %s: %v)", ws.Dir(), err)
 	}
 	if rep.Empty {
-		return text
+		return text + commitsNote(rep.Commits, "")
 	}
 	reportf(progress, "  ↳ %s", rep.Summary)
-	return text + fmt.Sprintf("\n\n[Working tree: %s.]", rep.Summary)
+	return text + fmt.Sprintf("\n\n[Working tree: %s.]", rep.Summary) + commitsNote(rep.Commits, "")
+}
+
+// commitsNote tells the lead that the commits a sub-agent made in its
+// worktree did not come back. The merge brings its changes, not its history:
+// they arrive uncommitted, and the hashes in its report name nothing on the
+// user's branches (the worktree is removed; kept names where it still is).
+// Transferring commits is deliberately not attempted — the lead's tree has
+// moved on, and a cherry-pick there is a decision, not bookkeeping — so the
+// note says plainly what to do if a commit was wanted.
+func commitsNote(commits []string, kept string) string {
+	if len(commits) == 0 {
+		return ""
+	}
+	noun := "commits"
+	if len(commits) == 1 {
+		noun = "commit"
+	}
+	where := "They were not carried over: their changes are in your working tree above, uncommitted, " +
+		"and those hashes are on none of your branches — do not cite them."
+	if kept != "" {
+		where = "They were not carried over: the changes that applied are in your working tree, uncommitted, " +
+			"and the commits themselves exist only in its checkout at " + kept + "."
+	}
+	return fmt.Sprintf("\n\n[The sub-agent made %d %s in its worktree (%s). %s If the task asked for a "+
+		"commit, commit them yourself.]", len(commits), noun, strings.Join(commits, "; "), where)
 }
 
 // writesFiles reports whether this toolset can change the working tree.
