@@ -33,7 +33,7 @@ const claudeCodeVersion = "2.1.153"
 // NewClient builds the Anthropic client Klaudia uses for cred.
 func NewClient(cred api.Credential, baseURL string, tuning api.Tuning) *api.Client {
 	opts := []api.ClientOption{
-		api.WithRequestOptions(option.WithHeader("x-app", "cli")),
+		api.WithRequestOptions(option.WithHeader("x-app", "cli"), option.WithMiddleware(newReauth(cred).middleware)),
 		api.WithPrepare(func(p *anthropic.BetaMessageNewParams) {
 			p.Betas = addBeta(p.Betas, claudeCodeBeta)
 			if cred.IsOAuth() {

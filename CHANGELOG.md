@@ -5,6 +5,14 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **An open session picks up a replaced sign-in by itself.** The sign-in was
+  read once at startup, so when Claude Code or another Klaudia replaced it,
+  every later message failed with `401: OAuth access token has been revoked`
+  until you restarted. Now a 401 reads the stored sign-in again and, if it has
+  changed, retries the request once with it. It never switches between a
+  subscription sign-in and an API key.
+
 ## v0.14.0 — 2027-01-01
 
 ### Added
