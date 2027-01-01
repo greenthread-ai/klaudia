@@ -111,6 +111,14 @@ type Driver struct {
 	// Background, if set, runs the Agent tool's run_in_background work past
 	// the turn; see agent.Background.
 	Background tools.BackgroundRunner
+	// Recover, if set, is asked once, as Run starts, what the session it
+	// continues left unfinished: the sub-agents whose work or answer never
+	// reached the conversation. A non-empty note goes to the model with the
+	// first turn (Turn.Notice) so it resumes them rather than starting again;
+	// a non-empty notice is written to the peer straight after the init line
+	// as a notice event ({"type":"notice","content":...}). Nil, or a session
+	// with nothing unfinished, changes nothing.
+	Recover func() (note, notice string)
 	// AskTimeout bounds the wait for the answer to each control_request; an
 	// unanswered one is denied or fails when it elapses. Zero or negative
 	// waits until the turn ends, as the JS reference does.
@@ -148,6 +156,14 @@ func (d *Driver) Run(ctx context.Context, r io.Reader, history []anthropic.BetaM
 	// it parses an event, and an unknown version is its cue to stop rather
 	// than misread renamed fields (agent.EventSchemaVersion).
 	d.write(initLine(d.Init))
+	var note string
+	if d.Recover != nil {
+		var notice string
+		note, notice = d.Recover()
+		if notice != "" {
+			d.write(agent.Event{Type: agent.EventNotice, Content: notice})
+		}
+	}
 	lines := make(chan inMessage, 8)
 
 	// Reader goroutine: route control responses to waiters, user messages to
@@ -184,7 +200,16 @@ func (d *Driver) Run(ctx context.Context, r io.Reader, history []anthropic.BetaM
 			if prompt == "" {
 				continue
 			}
+			// The note rides the first turn only: Apply asks for it once per
+			// turn, and a second asking would repeat it to the model.
+			var notice func() string
+			if note != "" {
+				n := note
+				note = ""
+				notice = func() string { return n }
+			}
 			res, err := run(ctx, agent.Turn{
+				Notice:     notice,
 				Prompt:     prompt,
 				History:    history,
 				Emit:       func(ev agent.Event) { d.write(ev) },

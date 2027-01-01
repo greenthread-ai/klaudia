@@ -45,10 +45,17 @@ func (m *Model) onChoiceKey(msg tea.KeyPressMsg) tea.Cmd {
 	case "esc":
 		m.closeChoice()
 		m.appendLine(toolStyle.Render("  → cancelled"))
+		// Esc on a recovery picker stops asking: the rest stay unfinished
+		// for next time, and runs already chosen to continue still go.
+		if rc := m.recover; rc != nil {
+			m.recover = nil
+			m.finishRecovery(rc.continues)
+			return m.takeChoiceCmd()
+		}
 		return nil
 	case "enter":
 		m.applyChoice(m.choiceIdx)
-		return nil
+		return m.takeChoiceCmd()
 	case "up", "ctrl+p":
 		m.moveChoice(-1)
 		return nil
@@ -65,7 +72,7 @@ func (m *Model) onChoiceKey(msg tea.KeyPressMsg) tea.Cmd {
 	if s := typedText(msg); s != "" {
 		if len(s) == 1 && s[0] >= '1' && s[0] <= '9' && m.digitsPick() {
 			m.applyChoice(int(s[0] - '1'))
-			return nil
+			return m.takeChoiceCmd()
 		}
 		m.choiceFilter += s
 		m.refilterChoices()
@@ -322,4 +329,12 @@ func (m *Model) askView() string {
 	}
 	rows = append(rows, otherAnswerLabel)
 	return m.pickerView(rows, m.askIdx, m.askStray, len(rows)-1)
+}
+
+// takeChoiceCmd hands back the command a picker's apply left (a turn it
+// started), once.
+func (m *Model) takeChoiceCmd() tea.Cmd {
+	cmd := m.choiceCmd
+	m.choiceCmd = nil
+	return cmd
 }

@@ -90,6 +90,11 @@ type Turn struct {
 	// Prefix, if set, is this conversation's kept system prompt and tools,
 	// overriding the process-wide one, for the reason Plan is here.
 	Prefix *Prefix
+	// Session, if set, is this conversation's session id, overriding the
+	// caller's (Options.Session) — for the reason Recorder is here: one ACP
+	// process holds several conversations, and the sub-agent runs each one
+	// launches are recorded under its id, not under the process's.
+	Session string
 	// ReadText, if set, reads a text file on the frontend's behalf instead of
 	// from disk: path, a 1-based start line and a line limit (0 for "all"),
 	// returning the requested window.
@@ -113,6 +118,14 @@ type Turn struct {
 	// when the turn is about to end, not when it starts: approving a plan with
 	// "keep going" makes the turn already running the run's first round.
 	AwaitBackground func() bool
+	// Notice, if set, is called as the turn starts; a non-empty answer is put
+	// ahead of the prompt for the model. It is how a resumed conversation
+	// learns what the process before it never saw finish — sub-agent runs
+	// whose work sits in a worktree (RunRecorder) — so it picks that up rather
+	// than starting the job again. The frontend's function answers once and
+	// then "": the model is told on the first turn after a resume, not on
+	// every one.
+	Notice func() string
 }
 
 // Apply copies the turn onto opts, leaving every other field of opts alone.
@@ -132,6 +145,15 @@ func (t Turn) Apply(opts *Options) {
 	opts.Background = t.Background
 	opts.AwaitBackground = t.AwaitBackground
 	opts.Swarm = t.Swarm
+	if t.Notice != nil {
+		if n := t.Notice(); n != "" {
+			if opts.Prompt == "" {
+				opts.Prompt = n
+			} else {
+				opts.Prompt = n + "\n\n" + opts.Prompt
+			}
+		}
+	}
 	// Overridden, not cleared: a nil Mode leaves whatever permission context
 	// the caller built, so a frontend with one fixed mode need not restate it
 	// on every turn.
@@ -148,6 +170,9 @@ func (t Turn) Apply(opts *Options) {
 	}
 	if t.Prefix != nil {
 		opts.Prefix = t.Prefix
+	}
+	if t.Session != "" {
+		opts.Session = t.Session
 	}
 }
 

@@ -47,6 +47,7 @@ type Spawner struct {
 	spill           tools.SpillStore
 	fallbacks       []anthropic.Model
 	slots           *agentSlots // how many run at once (slots.go)
+	runs            RunRecorder // told as each run starts and ends (runrecord.go)
 }
 
 // SetDeferred replaces the deferred-tool set. A config reload can add or drop
@@ -121,6 +122,36 @@ type Workspace interface {
 	Adopt(ctx context.Context) (AdoptResult, error)
 	// Remove deletes the workspace.
 	Remove(ctx context.Context) error
+}
+
+// Inspector is the optional half of a Workspace that can tell whether the
+// child left anything in it. Untouched is true only when it is sure: no
+// changes, no commits beyond where the workspace started. Without it, or on
+// an error, a stopped child's workspace is kept — it may hold work.
+type Inspector interface {
+	Untouched(ctx context.Context) (bool, error)
+}
+
+// ExitAware is the optional half of a RunRecorder that knows the process is
+// shutting down. A run an exit cuts off is still offered for recovery, so its
+// workspace is kept even when it is empty; one stopped on purpose that left
+// nothing is not.
+type ExitAware interface {
+	Exiting() bool
+}
+
+// nothingLeftIn reports whether a stopped child's workspace can go: it was
+// stopped on purpose, not by the exit, and it is certainly untouched.
+func (s *Spawner) nothingLeftIn(ctx context.Context, ws Workspace) bool {
+	if ea, ok := s.runs.(ExitAware); ok && ea.Exiting() {
+		return false
+	}
+	in, ok := ws.(Inspector)
+	if !ok {
+		return false
+	}
+	untouched, err := in.Untouched(ctx)
+	return err == nil && untouched
 }
 
 // AdoptResult is what landing a child's changes did.
@@ -331,6 +362,36 @@ func forkToolResults(last anthropic.BetaMessageParam) []anthropic.BetaContentBlo
 }
 
 func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, history []anthropic.BetaMessageParam, progress func(string)) (string, error) {
+	req := tools.SpawnRequestFrom(ctx)
+	// The task as the model wrote it, for the run record: a resumed run is
+	// given this again, not the fork framing or the relocation notes.
+	task := prompt
+	startedResume := func() {}
+	var prev RunStart
+	if req.Resume != "" {
+		claimer, ok := s.runs.(RunClaimer)
+		if !ok {
+			return "", fmt.Errorf("cannot resume %s: sub-agent runs are not recorded here", req.Resume)
+		}
+		var err error
+		if prev, err = claimer.ClaimRun(req.Resume); err != nil {
+			return "", fmt.Errorf("cannot resume %s: %w", req.Resume, err)
+		}
+		// Until Started records the continuation, the claim is given back on
+		// any way out: a slot wait cancelled, a checkout that will not reopen.
+		claimed := true
+		defer func() {
+			if claimed {
+				claimer.UnclaimRun(prev.ID)
+			}
+		}()
+		startedResume = func() { claimed = false }
+		// Its own type and task, whatever the call said: the checkout holds
+		// work done under them. What the call did say goes in as extra
+		// instructions.
+		subagentType, task = prev.Type, prev.Prompt
+		prompt, history = resumeTask(prev, prompt), nil
+	}
 	var t SubagentType
 	ok := false
 	if s.types != nil {
@@ -380,7 +441,26 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	dir := s.workingDir
 	var ws Workspace
 	why := "not a git repository, or one with no commit yet"
-	if s.isolator != nil && !readOnly && writesFiles(childTools) {
+	if prev.Worktree != "" {
+		// Continuing a run: its checkout, not a fresh one. Failing to get it
+		// back is an error rather than a fallback — a fresh tree would have
+		// the child redo the work the user asked it to keep.
+		ro, ok := s.isolator.(Reopener)
+		if !ok {
+			return "", fmt.Errorf("cannot resume %s: its work is in the checkout %s, and this Klaudia cannot reopen checkouts", prev.ID, prev.Worktree)
+		}
+		// Its own project's checkout: Reopen refuses one that is not.
+		project := prev.Dir
+		if project == "" {
+			project = dir
+		}
+		w, err := ro.Reopen(ctx, project, prev.Worktree, prev.Baseline)
+		if err != nil {
+			return "", fmt.Errorf("cannot resume %s: its checkout %s: %w", prev.ID, prev.Worktree, err)
+		}
+		ws, dir = w, w.Dir()
+		reportf(progress, "  ↳ resuming in %s", w.Dir())
+	} else if s.isolator != nil && !readOnly && writesFiles(childTools) {
 		switch w, err := s.isolator.Isolate(ctx, dir, subagentType); {
 		case err != nil:
 			why = err.Error()
@@ -403,6 +483,46 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 			return "", err
 		}
 		defer s.sharedTree.release()
+	}
+
+	// Recorded before the child's first turn, so a process killed while it
+	// works leaves a trace of it: the assistant message that launched it is
+	// only written once its tools return.
+	runID := newRunID()
+	ended := false
+	end := func(st RunStatus, msg string) {
+		if s.runs != nil && !ended {
+			s.runs.Ended(runID, RunEnd{Status: st, Error: msg, Time: time.Now()})
+		}
+		ended = true
+	}
+	if s.runs != nil {
+		start := RunStart{
+			ID: runID, Session: req.Session, ToolUseID: req.ToolUseID, Type: subagentType, Description: req.Description,
+			Prompt: task, Dir: s.workingDir, ReadOnly: readOnly || !writesFiles(childTools),
+			ResumedFrom: prev.ID, Time: time.Now(),
+		}
+		if ws != nil {
+			start.Worktree = ws.Dir()
+			if b, ok := ws.(workspaceBaseline); ok {
+				start.Baseline = b.Baseline()
+			}
+		}
+		s.runs.Started(start)
+		startedResume()
+		defer func() {
+			if ended {
+				return
+			}
+			if p := recover(); p != nil {
+				end(RunPanicked, fmt.Sprint(p))
+				panic(p)
+			}
+			// A return path that did not say how it ended. Not
+			// RunInterrupted: that reads as a stop, and a stop that left
+			// nothing behind counts as finished.
+			end(RunError, "the sub-agent ended without reporting how")
+		}()
 	}
 	rewrite := func(s string) string {
 		if ws == nil {
@@ -492,6 +612,11 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		recordSubagentChanges(ctx, writtenFiles(res.Messages))
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			end(RunInterrupted, err.Error())
+		} else {
+			end(RunError, err.Error())
+		}
 		// What the child had already worked out goes back with the error,
 		// marked as partial: returning "" threw away everything it found
 		// before a stream error or an overload ended its run. (PR #42.)
@@ -508,6 +633,18 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		// half a change to the user's tree is the one outcome isolation exists
 		// to prevent — so the error says where to look instead.
 		if ws != nil {
+			// Stopped on purpose (Esc, /stopjob, KillShell) having changed
+			// nothing: there is no work to keep, so no checkout to leave
+			// behind or to point at. Its run is recorded as stopped and
+			// finished. A Remove that fails still drops the run mark, so the
+			// stale prune can take the checkout later.
+			if ctx.Err() != nil {
+				wctx := context.WithoutCancel(ctx)
+				if s.nothingLeftIn(wctx, ws) {
+					_ = ws.Remove(wctx)
+					return partial, err
+				}
+			}
 			return partial, fmt.Errorf("%w (the sub-agent's changes are left in %s)", err, ws.Dir())
 		}
 		if shared {
@@ -516,14 +653,24 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		return partial, err
 	}
 	text := res.Text
+	status := RunOK
+	if res.StopReason == "max_turns" {
+		status = RunMaxTurns
+	}
+	adoptErr := ""
 	if ws != nil {
 		text = ws.Rewrite(text)
 		// Cleanup must still happen when the turn's context has just been
 		// cancelled, hence a context detached from it.
 		done, cancel := context.WithTimeout(context.WithoutCancel(ctx), worktreeCleanupTimeout)
 		defer cancel()
-		text = s.collect(done, ws, text, progress)
+		var st RunStatus
+		text, st, adoptErr = s.collect(done, ws, text, progress)
+		if st != RunOK {
+			status = st
+		}
 	}
+	end(status, adoptErr)
 	if shared {
 		text += fmt.Sprintf(sharedTreeNote, why)
 	}
@@ -577,7 +724,7 @@ const worktreeCleanupTimeout = 2 * time.Minute
 // The model is told because it has to be: it asked a child to change files, and
 // "b.txt was not applied" changes what it should do next. A silent conflict
 // would have it carry on describing work that is not in the tree.
-func (s *Spawner) collect(ctx context.Context, ws Workspace, text string, progress func(string)) string {
+func (s *Spawner) collect(ctx context.Context, ws Workspace, text string, progress func(string)) (string, RunStatus, string) {
 	rep, err := ws.Adopt(ctx)
 	// Whatever landed is reported as changed, conflicts or not: those files
 	// are different now, and a check run before them is out of date.
@@ -585,23 +732,23 @@ func (s *Spawner) collect(ctx context.Context, ws Workspace, text string, progre
 	if err != nil {
 		reportf(progress, "  (could not apply the sub-agent's changes: %v)", err)
 		return text + fmt.Sprintf("\n\n[The sub-agent's file changes could not be applied to the "+
-			"working tree (%v). They are in %s.]", err, ws.Dir())
+			"working tree (%v). They are in %s.]", err, ws.Dir()), RunAdoptFailed, err.Error()
 	}
 	if rep.Conflicted {
 		// The conflicting version exists only in the checkout, so removing it
 		// would destroy the only copy of work the user may want.
 		reportf(progress, "  ↳ %s", rep.Summary)
 		return text + fmt.Sprintf("\n\n[Working tree: %s. The sub-agent's versions of those files "+
-			"are in %s.]", rep.Summary, ws.Dir()) + commitsNote(rep.Commits, ws.Dir())
+			"are in %s.]", rep.Summary, ws.Dir()) + commitsNote(rep.Commits, ws.Dir()), RunConflicted, rep.Summary
 	}
 	if err := ws.Remove(ctx); err != nil {
 		reportf(progress, "  (left the sub-agent's checkout at %s: %v)", ws.Dir(), err)
 	}
 	if rep.Empty {
-		return text + commitsNote(rep.Commits, "")
+		return text + commitsNote(rep.Commits, ""), RunOK, ""
 	}
 	reportf(progress, "  ↳ %s", rep.Summary)
-	return text + fmt.Sprintf("\n\n[Working tree: %s.]", rep.Summary) + commitsNote(rep.Commits, "")
+	return text + fmt.Sprintf("\n\n[Working tree: %s.]", rep.Summary) + commitsNote(rep.Commits, ""), RunOK, ""
 }
 
 // commitsNote tells the lead that the commits a sub-agent made in its

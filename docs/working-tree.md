@@ -209,9 +209,120 @@ another Klaudia included, is still using it), HEAD is still the baseline, and
 determined — no owner record (checkouts made before there were records), no
 baseline in it, a process whose liveness cannot be checked (Windows), git
 unable to read the checkout — keeps it: a directory left behind is only disk.
-An empty reservation git never filled is removed. Finding and recovering such
-leftover work is not automated yet; a checkout kept this way is yours to look
-at or delete.
+An empty reservation git never filled is removed.
+
+### Finding it again
+
+A checkout kept that way used to be remembered by nothing. The assistant
+message that launches a sub-agent is recorded only once its tools finish, so a
+process killed mid-agent left no trace in the transcript. **Measured:** after a
+`kill -9` mid-agent, a resume told not to redo anything launched the whole job
+again and then said it had redone nothing.
+
+So every run is recorded on its own, when it starts and when it ends
+(`internal/agentrun`, behind `agent.RunRecorder`). It goes in
+`~/.klaudia/agents/<session>.jsonl`, one synced line per event. The directory
+is 0700 and the files 0600, because the record holds prompts. A start line
+holds the run id, session, tool_use id, type, description, task, worktree and
+baseline. An end line holds how the run ended, with the error text if there is
+one. A checkout a record points to carries a `<checkout>.run` mark, and the
+stale-checkout prune keeps it until the run is resolved.
+
+A run is **unfinished** when its work or its answer is something you do not
+have:
+
+- it never ended (a crash or a kill);
+- it failed (an API error such as running out of credit, or a panic);
+- Klaudia exiting cut it off;
+- it was stopped on purpose (Esc, `/stopjob`, the lead's `KillShell`) with
+  changes or commits in its checkout;
+- it conflicted, or its merge failed: its versions exist only in its checkout.
+
+A run that reached its turn limit is *finished*: its changes were merged and
+its handover delivered. So is one stopped on purpose that left nothing to
+keep — no checkout, or one with no changes and no commits. The store decides
+that when the run ends (`agent.RunStopped`), since only it looks in the
+checkout. A read-only run has no checkout. If it did not finish, its answer
+never arrived, but there is nothing to merge or discard.
+
+A run stays unfinished until you resolve it: merged, discarded, dismissed (a
+read-only run), or continued. The Agent tool's `resume: <run id>` continues
+one in its own checkout, with its own task and a note that the checkout
+already holds its earlier work. "Leave for now" keeps it unfinished but quiet.
+
+**Acting on a run is one exclusive step.** A picker shows what was true when
+it was drawn, and a run listed in one window may be continued from another
+before the user chooses. So Merge, Discard and a `resume` each take an act
+lock on the record (`act.lock`: a flock, or a pid file where there is none),
+re-read the run inside it, and refuse, saying why, if by then the run:
+
+- was merged, discarded, dismissed or continued (naming the continuing run);
+- finished;
+- is still running here, or its session is open in another Klaudia;
+- has its checkout in use by a live run, in this process or another.
+
+A `resume` records its claim inside that same step, before the continuation
+waits for a slot. Two windows therefore cannot both pass the check. A claim
+whose continuation never starts is given back (`UnclaimRun`). A claim left by
+a process that died before its continuation started counts for nothing.
+
+**Only Klaudia's own checkouts are deleted.** A record can name any path.
+`worktree.Managed` accepts only a direct child of
+`~/.klaudia/worktrees/<project>/`, with symlinks resolved. `worktree.Open`
+also requires the checkout and the project to share git's common dir: the
+one thing every working tree of a repository has in common. Path containment
+is not used, because the common dir names the main checkout (or a bare
+repository, or a separate git dir), not the project. A project that is a
+linked worktree, nested in the main checkout or beside it, would otherwise be
+refused, or its work written into the main checkout. A reopened Tree's `Root`
+is the project, as `New` had it. Discard, Merge and reopening for a `resume`
+all go through this check. A record naming anything else is refused and the
+path left alone. So is a checkout of another repository, even in the right
+place: Discard deletes a checkout of the right repository that cannot be
+opened only when its baseline is missing (`worktree.ErrNoBaseline`).
+
+**A stop that left nothing.** When a sub-agent stopped on purpose changed
+nothing and committed nothing (`Tree.Untouched`, which answers yes only when
+git could say so), the spawner removes its checkout, and the report says
+nothing about one. If the checkout cannot be removed, `Remove` still drops
+its `.run` mark and keeps the owner record, so the stale prune can judge it
+and take it later. Whenever the checkout's state cannot be told, or Klaudia is
+exiting, the checkout is kept.
+
+The process that owns a session holds an exclusive lock on
+`<session>.lock` (flock; a pid file where there is none), and a session whose
+lock another running Klaudia holds is never reported. The record prunes
+itself:
+
+- resolved runs go after a week;
+- runs whose checkout is gone go at once;
+- checkout-less unfinished runs go after 30 days;
+- a file with nothing left is deleted.
+
+On the next start in that directory, and on a resume, the TUI lists each
+unfinished run: how it ended ("crashed", "failed: …", "interrupted (Klaudia
+exited)", "conflicted"), and its checkout with a summary ("3 files changed, 1
+commit beyond its baseline") or "read-only — nothing to merge". Each gets a
+picker:
+
+- a run with a checkout: **Continue**, **Merge into working tree**,
+  **Discard**, **Leave for now**;
+- a read-only run: **Continue**, **Dismiss**, **Leave for now**.
+
+Nothing is merged or deleted without a choice: Merge and Discard are confirmed
+first. One the record refuses by then reads `left <run> alone: it <reason>`. A
+merge that conflicts keeps the checkout, and the run stays
+unfinished. Continue asks the lead to call the Agent tool with the run's
+`resume` id, so the result lands in the conversation. Leave for now is
+remembered: later starts print one line (`2 unfinished sub-agents —
+/agents recover`) instead of the list and pickers, and `/agents recover` shows
+every unfinished run, left ones included. Esc stops asking; runs not yet asked
+about come back on the next start.
+
+A run cut short by a normal exit or a signal is recorded as "interrupted
+(Klaudia exited)": each frontend marks the record closing before it cancels its
+sub-agents, and waits for their end lines to flush (`exitContext`,
+`Store.Close`).
 
 ### It stays in its checkout
 
@@ -294,6 +405,19 @@ On screen that is one line on every resume — `↻ continuing the last session
 here · 14 messages · approvals start fresh · /clear to start over` — with a
 line each for a goal, uncommitted work and stopped jobs only when there are
 any, and a warning only when the host guardrail is off.
+
+Unfinished sub-agents are reconciled too. The screen shows them as above, and
+the model is told: the first turn after a resume carries a note
+(`Turn.Notice`, `agentrun.Note`) naming each of the session's unfinished runs,
+left ones included, because the model still lacks their result. The note gives
+each run's id, task and checkout, and how it ended. It says to continue with
+the Agent tool's `resume` rather than relaunch or redo, and not to say work
+was not redone unless it resumed it. The note is worked out when that turn
+starts, so a run merged or discarded from the startup picker is not mentioned.
+stream-json and `-p` send the same note, and announce the runs too: a `notice`
+event after `system/init`, or a line on stderr. ACP sends the same note on
+`session/load` (`docs/acp.md`). Outside the TUI, merging and discarding are
+done by resuming the session there.
 
 ## `/rewind`
 

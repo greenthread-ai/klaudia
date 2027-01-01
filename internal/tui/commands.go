@@ -45,7 +45,7 @@ var commandList = []cmdInfo{
 	{"/stats", "", "Show session stats (model calls, tokens)"},
 	{"/status", "", "Show the current session settings"},
 	{"/config", "", "Show resolved provider/model/sandbox settings"},
-	{"/agents", "", "List available sub-agent types"},
+	{"/agents", "[recover]", "List available sub-agent types; recover: sub-agent runs that did not finish"},
 	{"/swarm", "[on|off|n] [task]", "Split work between sub-agents: on for every request, or one task; a number sets how many at once"},
 	{"/context", "", "Show what Klaudia has in context: pinned, changed, active, recently inspected"},
 	{"/pin", "[path]", "Keep a file in context every turn (survives compaction)"},
@@ -580,7 +580,16 @@ func (m *Model) handleSlash(input string) (tea.Model, tea.Cmd) {
 	case "/config":
 		m.appendLine(bannerStyle.Render(m.renderConfig()))
 	case "/agents":
+		if len(args) > 0 && args[0] == "recover" {
+			m.offerRecovery(true)
+			break
+		}
 		m.appendLine(bannerStyle.Render(m.renderAgents()))
+		if m.sess != nil && m.sess.Runs != nil {
+			if n := len(m.sess.Runs.Unfinished(m.sess.CWD)); n > 0 {
+				m.appendLine(hintStyle.Render(leftLine(n)))
+			}
+		}
 	case "/context":
 		m.appendLine(bannerStyle.Render(m.renderContext()))
 	case "/pin":

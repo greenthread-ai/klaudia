@@ -21,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/greenthread-ai/klaudia/internal/acp"
+	"github.com/greenthread-ai/klaudia/internal/agentrun"
 	"github.com/greenthread-ai/klaudia/internal/anthropicauth"
 	"github.com/greenthread-ai/klaudia/internal/browser"
 	"github.com/greenthread-ai/klaudia/internal/config"
@@ -1662,6 +1663,17 @@ func run(cmd *cobra.Command, opts *options) error {
 		return err
 	}
 	registry := wiring.registry
+	// The sub-agent run record (internal/agentrun): each run is written as it
+	// starts and as it ends, so one a kill or an API failure cut short is
+	// found on the next start. The session's lock is held for the process's
+	// life; Close waits briefly for runs cancelled at exit to record that.
+	runStore, rerr := agentrun.Open(filepath.Join(session.ConfigRoot(), "agents"), sessionID)
+	if rerr != nil {
+		fmt.Fprintf(os.Stderr, "klaudia: %v\n", rerr)
+	}
+	runStore.Prune()
+	defer runStore.Close(3 * time.Second)
+	wiring.spawner.WithRunRecorder(runStore)
 	// Sub-agents inherit the hooks for the same reason they inherit the host
 	// gate: a child must not be the way around a rule the user set.
 	wiring.spawner.WithHooks(hooksFor(hookRunner))
@@ -1882,6 +1894,7 @@ func run(cmd *cobra.Command, opts *options) error {
 			OnSummary:       onSummary,
 			Hooks:           hooksFor(hookRunner),
 			Plan:            planStore,
+			Session:         sessionID,
 			Prefix:          prefix,
 			Spill:           spill,
 			FallbackModels:  fallbacks(s.Model),
@@ -2034,7 +2047,18 @@ func run(cmd *cobra.Command, opts *options) error {
 				ContextSource:   sess.ContextWindowSource,
 			}), turn.Emit)
 		}
-		return tui.Run(ctx, tui.RunFunc(runFn), initialMessages, sess)
+		// Unfinished sub-agent runs are offered for recovery on start.
+		if runStore != nil {
+			sess.Runs = runStore
+		}
+		// The same ordering as the other frontends: a signal marks the run
+		// record closing before it cancels the turn and background
+		// sub-agents, so their ends read "interrupted (Klaudia exited)" and
+		// the deferred runStore.Close has them to wait for. tui.Run keeps
+		// that order for its own exits (ctrl-c, a hung-up terminal).
+		exitCtx, stopRuns := exitContext(ctx, runStore)
+		defer stopRuns()
+		return tui.Run(exitCtx, tui.RunFunc(runFn), initialMessages, sess)
 	}
 
 	// Stream-json input: drive a persistent agent over stdin/stdout (the
@@ -2043,11 +2067,19 @@ func run(cmd *cobra.Command, opts *options) error {
 	// by the peer.
 	if opts.inputFormat == "stream-json" {
 		driver := streamjson.NewDriver(cmd.OutOrStdout())
+		// Turns and background sub-agents run under exitCtx, so the exit
+		// (stdin closing, or a signal) marks the run record closing before it
+		// cancels them: their ends read "interrupted (Klaudia exited)".
+		exitCtx, stopRuns := exitContext(ctx, runStore)
+		defer stopRuns()
+		if resumeID != "" {
+			driver.Recover = func() (string, string) { return recovery{runStore}.Unfinished(resumeID) }
+		}
 		driver.AskTimeout = opts.askTimeout
 		driver.Interject = jobInbox.Interject
 		// Background sub-agents: results queue for the model's next turn (or
 		// the running one), and the peer hears about each as it finishes.
-		driver.Background = agent.NewBackground(ctx, func(t agent.BackgroundTask) {
+		driver.Background = agent.NewBackground(exitCtx, func(t agent.BackgroundTask) {
 			jobInbox.Add(t.Notice())
 			status := "completed"
 			if t.Err != nil {
@@ -2089,7 +2121,7 @@ func run(cmd *cobra.Command, opts *options) error {
 		// initialMessages, not nil: an explicit --resume/--continue was being
 		// resolved and then dropped on this path, so the agent started a fresh
 		// conversation while the CLI reported it had resumed one.
-		return driver.Run(ctx, cmd.InOrStdin(), initialMessages, runFn)
+		return driver.Run(exitCtx, cmd.InOrStdin(), initialMessages, runFn)
 	}
 
 	// ACP input: serve the Agent Client Protocol over stdio, so an editor
@@ -2120,6 +2152,13 @@ func run(cmd *cobra.Command, opts *options) error {
 			// seeded history.
 			SessionID: sessionID,
 			History:   initialMessages,
+			// Sub-agent recovery: each thread is claimed and released with
+			// itself, and a thread opened on a conversation is told about its
+			// unfinished runs. On --fork-session the first thread is told about
+			// the original's (resumeID) — the fork lacks those results too — and
+			// claims it, as the stream-json and -p paths do.
+			Recovery:    recovery{runStore},
+			HistoryFrom: resumeID,
 			// Per session, not the process-wide recorder baseOptions installs.
 			// An editor opens several threads and each is its own conversation;
 			// one transcript for all of them interleaves them on disk. Turn.
@@ -2141,12 +2180,20 @@ func run(cmd *cobra.Command, opts *options) error {
 			ContextWindow: limits.ContextWindow,
 			Log:           func(m string) { fmt.Fprintln(cmd.ErrOrStderr(), "acp:", m) },
 		}, cmd.OutOrStdout())
-		return srv.Serve(ctx, cmd.InOrStdin())
+		// Turns and their sub-agents stop after the run record is marked
+		// closing, so runs cut off by exit read "interrupted (Klaudia exited)".
+		exitCtx, stopRuns := exitContext(ctx, runStore)
+		defer stopRuns()
+		return srv.Serve(exitCtx, cmd.InOrStdin())
 	}
 
 	// Autonomous goal loop: iterate against the spec until complete or capped.
 	if opts.loop {
-		return runGoalLoop(ctx, cmd, loopRun{
+		// Rounds and their background sub-agents stop after the run record
+		// is marked closing (exitContext), so an exit reads as one.
+		exitCtx, stopRuns := exitContext(ctx, runStore)
+		defer stopRuns()
+		return runGoalLoop(exitCtx, cmd, loopRun{
 			run: func(ctx context.Context, turn agent.Turn) (agent.Result, error) {
 				admitMCP(ctx, turn)
 				return loop.Run(ctx, baseOptions(turn, turnSettings{
@@ -2165,7 +2212,7 @@ func run(cmd *cobra.Command, opts *options) error {
 			mode:       mode,
 			iterations: opts.maxIterations,
 			render:     r,
-			background: headlessBackground(ctx, jobInbox),
+			background: headlessBackground(exitCtx, jobInbox),
 		})
 	}
 
@@ -2209,9 +2256,24 @@ func run(cmd *cobra.Command, opts *options) error {
 	// and the run does not end while one is still working — the same
 	// mechanism the goal loop's rounds use. Without a runner a headless run
 	// kept every sub-agent in the foreground.
-	headlessBG := headlessBackground(ctx, jobInbox)
+	// Under exitCtx: a signal marks the run record closing before it cancels
+	// the turn and its sub-agents, so their ends read "interrupted (Klaudia
+	// exited)" and the deferred runStore.Close has them to wait for.
+	exitCtx, stopRuns := exitContext(ctx, runStore)
+	defer stopRuns()
+	headlessBG := headlessBackground(exitCtx, jobInbox)
+	// A resumed -p run is told, once, which of the session's sub-agents did
+	// not finish, so it resumes them rather than launching the job again.
+	var recoverNote func() string
+	if resumeID != "" {
+		if note, notice := (recovery{runStore}).Unfinished(resumeID); note != "" {
+			notices(agent.Event{Type: agent.EventNotice, Content: notice})
+			recoverNote = func() string { return note }
+		}
+	}
 	headlessOpts := baseOptions(agent.Turn{
 		Prompt:          opts.prompt,
+		Notice:          recoverNote,
 		History:         initialMessages,
 		Emit:            emit,
 		Approver:        approver,
@@ -2234,7 +2296,7 @@ func run(cmd *cobra.Command, opts *options) error {
 	headlessOpts.Recorder = runRecorder
 	headlessOpts.PartialMessages = partial
 	headlessOpts.DeferredTools = currentDeferred()
-	res, err := loop.Run(ctx, headlessOpts, emit)
+	res, err := loop.Run(exitCtx, headlessOpts, emit)
 	out := ResultMessage{
 		Type:          "result",
 		Subtype:       "success",

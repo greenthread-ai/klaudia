@@ -6,16 +6,35 @@ port mirrors (see `internal/version`).
 ## Unreleased
 
 ### Added
+- **Unfinished sub-agents are found again.** Each run is recorded as it starts
+  and as it ends, in `~/.klaudia/agents` (private to you, and pruned). A run
+  cut short by a crash, a `kill -9`, an exit, or an API failure such as running
+  out of credit is listed on the next start and on resume, with how it ended
+  and where its work is. You can continue, merge, discard or leave each one;
+  nothing is merged or deleted unless you choose it. Leaving one reduces it to
+  a one-line count, and `/agents recover` shows them all. A resumed model is
+  told too, and continues the saved work with the Agent tool's new `resume`
+  rather than launching the job again. Before this, a resume after `kill -9`
+  launched the whole job again and then said it had redone nothing. A run
+  that reached its turn limit counts as finished (its work was merged); a
+  conflicted one does not. So does one stopped on purpose (Esc, `/stopjob`,
+  `KillShell`) that left nothing in its worktree. Sub-agents owned by another
+  running Klaudia are not reported. Merge, discard and `resume` re-read the
+  run at the moment they act, in one step exclusive across processes, and
+  refuse with the reason if it was settled or is in use since it was listed.
+  Discard deletes only a checkout in Klaudia's own worktrees directory for
+  the project; a record naming any other folder is refused and the folder is
+  left alone. A project that is a linked worktree (nested in the main
+  checkout or beside it), or a bare repository's or separate git dir's
+  worktree, merges, discards and resumes into itself, not into the main
+  checkout.
+  A sub-agent stopped on purpose that changed nothing no longer leaves an
+  empty checkout behind, or says it left its changes in one.
 - **The model can stop a background sub-agent** with `KillShell agent_N`, for
   runs its conversation started. The run still reports, as stopped, with what
   it had.
 
 ### Fixed
-- **A goal or plan round gives the model each background sub-agent's result
-  as it finishes**, not after the last one: three results had sat for up to
-  seven minutes behind a fourth. Results that land within a couple of seconds
-  of each other go in one request, and the round still stays open until every
-  sub-agent has reported. At `--max-turns` it still waits for all of them.
 - **Work from a sub-agent in a project that is a subdirectory of its
   repository is no longer lost.** Its changes were applied from the
   subdirectory, where `git apply` skips every path outside it without an
@@ -23,6 +42,11 @@ port mirrors (see `internal/version`).
   (seen on v0.13.0: two files changed, both reported applied, one lost). The
   parent's untracked files were also seeded into the wrong place in the
   checkout. Both now happen at the top of the working tree.
+- **A goal or plan round gives the model each background sub-agent's result
+  as it finishes**, not after the last one: three results had sat for up to
+  seven minutes behind a fourth. Results that land within a couple of seconds
+  of each other go in one request, and the round still stays open until every
+  sub-agent has reported. At `--max-turns` it still waits for all of them.
 - **The "earlier thinking block(s) dropped" notice after resuming a session
   last run by a Klaudia before v0.11.1 says it is expected once** — that
   version did not record its tools — instead of reading like a fault. Other

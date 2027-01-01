@@ -47,7 +47,7 @@
      {
       "type": "tool_result",
       "tool_use_id": "call_0_0",
-      "result": "Input validation error: unknown subagent_type \"Explore\" — Agent accepts: description (required), fork, prompt (required), run_in_background, subagent_type (required).",
+      "result": "Input validation error: unknown subagent_type \"Explore\" — Agent accepts: description (required), fork, prompt (required), resume, run_in_background, subagent_type (required).",
       "is_error": true
      },
      {
@@ -92,7 +92,7 @@
      {
       "type": "tool_result",
       "tool_use_id": "call_0_0",
-      "result": "Input validation error: unknown subagent_type \"Explore\" — Agent accepts: description (required), fork, prompt (required), run_in_background, subagent_type (required).",
+      "result": "Input validation error: unknown subagent_type \"Explore\" — Agent accepts: description (required), fork, prompt (required), resume, run_in_background, subagent_type (required).",
       "is_error": true
      },
      {

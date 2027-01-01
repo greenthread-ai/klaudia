@@ -50,6 +50,15 @@ func (gitTestIsolator) Isolate(ctx context.Context, root, label string) (Workspa
 
 type gitTestWorkspace struct{ t *worktree.Tree }
 
+// Reopen mirrors internal/cli's gitIsolator.Reopen.
+func (gitTestIsolator) Reopen(ctx context.Context, project, dir, baseline string) (Workspace, error) {
+	t, err := worktree.Open(ctx, project, dir, baseline)
+	if err != nil {
+		return nil, err
+	}
+	return gitTestWorkspace{t}, nil
+}
+
 func (w gitTestWorkspace) Dir() string    { return w.t.Dir }
 func (w gitTestWorkspace) Origin() string { return w.t.Top() }
 func (w gitTestWorkspace) Project() (string, string, bool) {
@@ -60,6 +69,9 @@ func (w gitTestWorkspace) Ignored(path string) bool {
 }
 func (w gitTestWorkspace) Rewrite(s string) string          { return w.t.Rewrite(s) }
 func (w gitTestWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx) }
+func (w gitTestWorkspace) Untouched(ctx context.Context) (bool, error) {
+	return w.t.Untouched(ctx)
+}
 
 func (w gitTestWorkspace) Adopt(ctx context.Context) (AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)

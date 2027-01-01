@@ -43,6 +43,9 @@ type RunFunc = agent.RunFunc
 // slash commands like /model can change settings for subsequent turns. The
 // RunFunc should read these fields fresh on each call.
 type Session struct {
+	// Runs is the record of sub-agent runs: unfinished ones are offered
+	// for recovery on start and by /agents recover. Nil disables both.
+	Runs           RunStore
 	SessionID      string         // transcript/session id used by --resume
 	TranscriptPath string         // where the transcript is written; "" = not recorded
 	Model          string         // model alias or full ID ("" = default)
@@ -483,6 +486,16 @@ type Model struct {
 	// not survive (resumeState.modelNote). The card says it to the user; the
 	// model's history still says the jobs are running.
 	resumeNote string
+	// Sub-agent recovery (recover.go): resumed is a --resume start,
+	// noticeSent whether the model has had the unfinished-runs note, recover
+	// the pass over pickers in progress, choiceCmd a command a picker's
+	// apply wants run (a turn it starts).
+	resumed    bool
+	noticeSent *onceFlag
+	recover    *recovery
+	choiceCmd  tea.Cmd
+	// recoveryBusy: a recovery merge or discard is running (recoveryOp).
+	recoveryBusy bool
 	// lastTitle is the window title last sent to the terminal (title.go).
 	lastTitle string
 	// sinceGap is set when anything reaches scrollback, and cleared by gap
@@ -764,9 +777,11 @@ func New(ctx context.Context, run RunFunc, history []anthropic.BetaMessageParam,
 		st := m.buildResumeState()
 		m.appendLine(bannerStyle.Render(st.render()))
 		m.resumeNote = st.modelNote()
+		m.resumed = true
 	} else {
 		m.warnIfDirtyAtStart()
 	}
+	m.offerRecovery(false)
 	return m
 }
 
@@ -1174,6 +1189,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.input.Focus()
 		return m, tea.Batch(textarea.Blink, m.waitForEvent())
 
+	case recoveryDoneMsg:
+		return m, m.onRecoveryDone(msg)
+
 	case compactDoneMsg:
 		if msg.err != nil {
 			m.appendLine(errStyle.Render("compact: " + config.Hints.FriendlyError(msg.err)))
@@ -1218,8 +1236,23 @@ func Run(ctx context.Context, run RunFunc, history []anthropic.BetaMessageParam,
 	//
 	// Frames are drawn by inlineRenderer rather than Bubble Tea's own renderer,
 	// which cannot survive a resize (see inline.go).
-	ctx, cancel := context.WithCancel(ctx)
+	//
+	// Runs cut off by this cancel read "interrupted (Klaudia exited)",
+	// not "crashed": the store is told before the context goes. That has to
+	// hold for the caller's context too (SIGTERM cancels it), so the loop's
+	// context is detached from the parent's cancellation and cancelled here,
+	// after Closing, when the parent goes — a plain child would be cancelled
+	// by the parent first and its runs would record "cancelled", or nothing.
+	parent := ctx
+	ctx, stop := context.WithCancel(context.WithoutCancel(parent))
+	cancel := func() {
+		if sess != nil && sess.Runs != nil {
+			sess.Runs.Closing()
+		}
+		stop()
+	}
 	defer cancel()
+	defer context.AfterFunc(parent, cancel)()
 	if fd := os.Stdout.Fd(); term.IsTerminal(fd) {
 		go watchTerminal(ctx, cancel, terminalPoll, func() bool { return !hungUp(fd) })
 	}

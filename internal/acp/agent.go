@@ -119,6 +119,30 @@ type Options struct {
 	// ListSessions enumerates the project's persisted sessions, newest first.
 	// Nil disables session/list.
 	ListSessions func() []SessionSummary
+	// Recovery is the sub-agent run record (internal/agentrun via the CLI).
+	// Each session is claimed as it opens and released as it closes; a
+	// session opened on a conversation (session/load, or the first
+	// session/new seeded with History) is told about its unfinished runs —
+	// the note once, on its first prompt (Turn.Notice), and the client in a
+	// notice. Nil records nothing and reports nothing.
+	Recovery Recovery
+	// HistoryFrom is the session History was read from, whose runs the first
+	// seeded session is told about. Empty means SessionID; it differs on
+	// --fork-session, where the fork lacks the original's results too.
+	HistoryFrom string
+}
+
+// Recovery is what ACP needs of the sub-agent run record.
+type Recovery interface {
+	// Claim takes session for this process. It fails if another live
+	// process owns it.
+	Claim(session string) error
+	// Unfinished claims session and returns its unfinished runs as the
+	// model's note and the user's notice; both "" for none, or when another
+	// live process owns the session.
+	Unfinished(session string) (note, notice string)
+	// Release gives the claim up (the session closed).
+	Release(session string)
 }
 
 // SessionSummary is one entry in a session/list response.
@@ -205,6 +229,44 @@ type session struct {
 	// stop reason does not reliably say so — where the cancel lands decides
 	// whether it comes back as user_halt or as a plain end_turn.
 	cancelled bool
+	// recoverNote is the unfinished-runs note its next prompt carries
+	// (Turn.Notice); consumed once.
+	recoverNote string
+}
+
+// takeRecoverNote returns the pending recovery note and clears it.
+func (s *session) takeRecoverNote() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := s.recoverNote
+	s.recoverNote = ""
+	return n
+}
+
+// recover claims s for this process and, when it was opened on an existing
+// conversation (from names that conversation's session), keeps the
+// unfinished-runs note for its first prompt and returns the client's notice.
+func (a *Agent) recover(s *session, from string) (notice string) {
+	if a.opts.Recovery == nil {
+		return ""
+	}
+	if from == "" {
+		if err := a.opts.Recovery.Claim(s.id); err != nil {
+			a.logf(err.Error())
+		}
+		return ""
+	}
+	if from != s.id {
+		// A fork records its own runs under its own id.
+		if err := a.opts.Recovery.Claim(s.id); err != nil {
+			a.logf(err.Error())
+		}
+	}
+	note, notice := a.opts.Recovery.Unfinished(from)
+	s.mu.Lock()
+	s.recoverNote = note
+	s.mu.Unlock()
+	return notice
 }
 
 func (s *session) currentMode() permission.Mode {
@@ -301,17 +363,30 @@ func (a *Agent) newSession(raw json.RawMessage) (any, error) {
 	a.noteEditorMCP(p.MCPServers)
 
 	s, first := a.open("")
+	from := ""
 	if first {
 		s.history = a.opts.History
+		if len(s.history) > 0 {
+			from = a.opts.HistoryFrom
+			if from == "" {
+				from = s.id
+			}
+		}
 	}
 	a.register(s)
+	notice := a.recover(s, from)
 
 	// The commands go out *after* the response: the client learns this
 	// session's id from it, so a notification sent first names a session it
 	// cannot route to. See answer.after.
 	return answer{
 		result: newSessionResult{SessionID: s.id, Modes: modeState(s.mode)},
-		after:  func() { a.postCommands(s.id) },
+		after: func() {
+			a.postCommands(s.id)
+			if notice != "" {
+				a.update(s.id, agentThought(notice))
+			}
+		},
 	}, nil
 }
 
@@ -358,6 +433,7 @@ func (a *Agent) loadSession(raw json.RawMessage) (any, error) {
 	s, _ := a.open(p.SessionID)
 	s.history = history
 	a.register(s)
+	notice := a.recover(s, s.id)
 
 	// Inline, before the response. The spec requires the conversation to have
 	// been sent by the time session/load returns, and unlike session/new the
@@ -367,6 +443,9 @@ func (a *Agent) loadSession(raw json.RawMessage) (any, error) {
 			" message(s) replayed to nothing — the transcript holds no displayable content")
 	}
 	a.postCommands(s.id)
+	if notice != "" {
+		a.update(s.id, agentThought(notice))
+	}
 	return loadSessionResult{Modes: modeState(s.mode)}, nil
 }
 
@@ -414,6 +493,11 @@ func (a *Agent) closeSession(raw json.RawMessage) error {
 	a.mu.Unlock()
 	if s != nil {
 		s.close()
+		if a.opts.Recovery != nil {
+			// After close: a run the cancel cut short keeps the lock until it
+			// records its end (agentrun.Store.Release).
+			a.opts.Recovery.Release(s.id)
+		}
 	}
 	return nil
 }
@@ -607,6 +691,9 @@ func (a *Agent) prompt(ctx context.Context, raw json.RawMessage) (any, error) {
 	res, runErr := a.opts.Run(turnCtx, agent.Turn{
 		Prompt:  text,
 		History: history,
+		// Runs are filed under this thread's id, not the process's.
+		Session: s.id,
+		Notice:  s.takeRecoverNote,
 		Emit: func(ev agent.Event) {
 			if ev.Type == "assistant" && ev.Text != "" {
 				streamed.Store(true)

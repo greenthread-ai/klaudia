@@ -46,6 +46,8 @@ func fullTurn() Turn {
 		},
 		Background:      NewBackground(context.Background(), nil),
 		AwaitBackground: func() bool { return true },
+		Notice:          func() string { return "unfinished runs: run_0" },
+		Session:         "sess-1",
 	}
 }
 
@@ -70,10 +72,17 @@ func TestTurnApplyCopiesEveryField(t *testing.T) {
 		"ReadText":        "ReadText",
 		"Background":      "Background",
 		"AwaitBackground": "AwaitBackground",
+		"Session":         "Session",
+		// Notice has no Options field: its answer goes ahead of the prompt,
+		// which is asserted below rather than skipped.
+		"Notice": "",
 	}
 
 	var opts Options
 	fullTurn().Apply(&opts)
+	if want := "unfinished runs: run_0\n\ndo the thing"; opts.Prompt != want {
+		t.Errorf("Turn.Notice did not reach the prompt: %q, want %q", opts.Prompt, want)
+	}
 
 	tt := reflect.TypeOf(Turn{})
 	ov := reflect.ValueOf(opts)

@@ -34,7 +34,22 @@ func (gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Works
 	return gitWorkspace{t}, nil
 }
 
+// Reopen hands back an earlier run's checkout (agent.Reopener), so a resumed
+// sub-agent continues the work it holds instead of starting in a fresh one.
+// project is the directory the run was started from: worktree.Open refuses a
+// checkout Klaudia did not cut for it.
+func (gitIsolator) Reopen(ctx context.Context, project, dir, baseline string) (agent.Workspace, error) {
+	t, err := worktree.Open(ctx, project, dir, baseline)
+	if err != nil {
+		return nil, err
+	}
+	return gitWorkspace{t}, nil
+}
+
 type gitWorkspace struct{ t *worktree.Tree }
+
+// Baseline is the commit the checkout was seeded at, for the run record.
+func (w gitWorkspace) Baseline() string { return w.t.Baseline() }
 
 func (w gitWorkspace) Dir() string    { return w.t.Dir }
 func (w gitWorkspace) Origin() string { return w.t.Top() }
@@ -55,6 +70,10 @@ func commandOnlyReads(cmd string) bool {
 }
 func (w gitWorkspace) Rewrite(s string) string          { return w.t.Rewrite(s) }
 func (w gitWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx) }
+
+// Untouched reports whether the child left nothing in the checkout
+// (agent.Inspector).
+func (w gitWorkspace) Untouched(ctx context.Context) (bool, error) { return w.t.Untouched(ctx) }
 
 func (w gitWorkspace) Adopt(ctx context.Context) (agent.AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)

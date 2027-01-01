@@ -248,6 +248,13 @@ type Options struct {
 	// across Runs and, when the Recorder is a PrefixRecorder, across resumes
 	// (prefix.go). Nil keeps them for this Run only.
 	Prefix *Prefix
+	// Session names the conversation this Run belongs to (the transcript's
+	// session id). It reaches the tools as tools.Context.Session, so a
+	// sub-agent run is recorded under the conversation that launched it
+	// (RunStart.Session) — the ACP frontend holds several in one process, and
+	// a process-wide id would file them all under one. "" leaves the
+	// recorder's default.
+	Session string
 	// DescribeSystemChange words how the system prompt from differs from to,
 	// for the note that tells the model when System is no longer what this
 	// conversation started with. Nil sends a changed System as it is, which
@@ -1831,6 +1838,7 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 		Ask:          opts.Asker,
 		Plan:         opts.Planner,
 		Plans:        opts.Plan,
+		Session:      opts.Session,
 		Reveal:       reveal,
 		HostChange:   hostChangeFor(opts),
 		Progress:     progress,
@@ -1838,6 +1846,7 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 		Spill:        opts.Spill,
 		Background:   opts.Background,
 		Conversation: opts.forkBase,
+		ToolUseID:    tu.ID,
 	}, raw)
 	if err != nil {
 		return errResult(fmt.Sprintf("Tool execution error: %v", err))

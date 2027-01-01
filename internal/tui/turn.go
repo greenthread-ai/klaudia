@@ -114,6 +114,9 @@ func (m *Model) startTurn(prompt string) tea.Cmd {
 		// dispatch rather than waiting for the next turn boundary.
 		Mode: m.liveMode(),
 	}
+	if n := m.recoveryNotice(); n != nil {
+		turn.Notice = n
+	}
 	if m.sess != nil && m.sess.Swarm != nil {
 		turn.Swarm = m.swarming
 	}

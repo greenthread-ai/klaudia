@@ -8,6 +8,7 @@ import (
 
 	"github.com/greenthread-ai/klaudia/pkg/permission"
 	"github.com/greenthread-ai/klaudia/pkg/schema"
+	"github.com/greenthread-ai/klaudia/pkg/tool"
 )
 
 // Spawner runs a sub-agent of the given type with a prompt and returns its
@@ -36,6 +37,9 @@ type AgentInput struct {
 	// RunInBackground starts the sub-agent and returns at once; its result
 	// arrives later as a message.
 	RunInBackground bool `json:"run_in_background,omitempty" jsonschema:"description=Run the sub-agent in the background and return immediately; its result arrives as a message when it finishes. Use for independent work you do not need before your next step"`
+	// Resume continues an earlier sub-agent run that did not finish, in its
+	// own checkout (see agent.RunClaimer).
+	Resume string `json:"resume,omitempty" jsonschema:"description=The id of an earlier sub-agent run that did not finish (run_...) to continue: it reuses that run's worktree and its earlier work\\, type and task instead of starting over. Set it only for a run you were told did not finish; prompt may add instructions and subagent_type is taken from the run."`
 	// Fork starts the child from a copy of this conversation.
 	Fork bool `json:"fork,omitempty" jsonschema:"description=Start the sub-agent with a copy of this conversation so far, so it knows what has been read and decided without being told. Costs the whole context again; use when the task depends on the discussion, not for self-contained work"`
 }
@@ -127,7 +131,7 @@ func (a *Agent) ValidateInput(raw json.RawMessage) error {
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return err
 	}
-	if !a.valid[in.SubagentType] {
+	if !a.valid[in.SubagentType] && in.Resume == "" {
 		if len(a.types) == 0 {
 			return fmt.Errorf("unknown subagent_type %q", in.SubagentType)
 		}
@@ -156,6 +160,10 @@ func (a *Agent) Execute(ctx context.Context, tctx Context, raw json.RawMessage) 
 		return nil, err
 	}
 	spawn := func(ctx context.Context, progress func(string)) (string, error) {
+		ctx = tool.WithSpawnRequest(ctx, tool.SpawnRequest{
+			ToolUseID: tctx.ToolUseID, Description: in.Description, Resume: strings.TrimSpace(in.Resume),
+			Session: tctx.Session,
+		})
 		if fs, ok := a.spawner.(ForkSpawner); ok && in.Fork {
 			return fs.SpawnFork(ctx, in.SubagentType, in.Prompt, tctx.Conversation, progress)
 		}

@@ -135,6 +135,24 @@ TUI's `/add-dir` — are informational context told to the model, not a second r
 work in, so accepting them here would promise an editor that a folder it added
 to the workspace is one Klaudia will edit in.
 
+**`/agents recover`.** ACP commands only render a prompt for the model
+(`acp.Command.Render`). Merging or discarding a sub-agent's leftover work has
+to happen without the model, and discarding needs a confirmation; ACP has
+neither. So a thread opened on an existing conversation does only the part
+that fits. On `session/load`, or the first `session/new` seeded by
+`--resume`/`--continue`, the model is told once, on the thread's first prompt
+(`Turn.Notice`), which sub-agents did not finish, and to continue them with
+the Agent tool's `resume`. The client gets the same list as an
+`agent_thought_chunk`, pointing at `klaudia --resume <session>` and
+`/agents recover` in the terminal UI. Nothing is merged or deleted from ACP.
+
+Each thread claims its session id in the run record when it opens and
+releases it on `session/close`. A run still in flight keeps the claim until it
+records its end. Its turns file their runs under that id (`Turn.Session`), so
+another Klaudia's scan sees them only once the thread is gone. On
+`--fork-session` the fork is told about the original session's runs and
+claims that session too: resuming one of them acts on the original's record.
+
 ## Decisions worth knowing
 
 **v1, not v2.** v2 exists as a published Draft and changes real things —

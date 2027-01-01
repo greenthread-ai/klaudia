@@ -100,6 +100,10 @@ type Context struct {
 	// from Options.Plan, which is also the store it announces, so the list a
 	// frontend shows is by construction the one the tools changed.
 	Plans *plan.Store
+	// Session is the conversation's session id (agent.Options.Session), which
+	// the Agent tool passes on in SpawnRequest so a sub-agent run is recorded
+	// under the conversation that started it. "" when the caller set none.
+	Session string
 	// HostChange, if non-nil, handles RequestHostChange approval. Nil means
 	// there is no one to ask, and the tool says so rather than pretending.
 	HostChange HostApprover
@@ -114,6 +118,10 @@ type Context struct {
 	// contract stays free of the SDK; only a ForkSpawner reads it. A copy:
 	// the loop goes on appending to its own.
 	Conversation any
+	// ToolUseID is the id of the tool_use block this call answers, so a
+	// tool that starts something long-lived (a sub-agent) can name the call
+	// that launched it in records that outlive the process.
+	ToolUseID string
 	// Reveal, if non-nil, marks deferred tools active for the rest of the run
 	// (used by ToolSearch to load tools on demand).
 	Reveal func(names ...string)

@@ -63,8 +63,10 @@ import (
 
 // Tree is one isolated checkout.
 type Tree struct {
-	// Root is the directory the checkout was cut for: the one New was given.
-	// It may be a subdirectory of a working tree.
+	// Root is the directory the checkout was cut for: the one New was given,
+	// and the one Open is given back. It may be a subdirectory of a working
+	// tree, or a linked worktree of its own; it is never taken from git's
+	// common dir, which names the main checkout, not the project.
 	Root string
 	// Dir is the checkout itself.
 	Dir string
@@ -205,15 +207,6 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 	return t, nil
 }
 
-// toplevel is the top of the working tree dir is in.
-func toplevel(ctx context.Context, dir string) (string, error) {
-	out, err := run(ctx, dir, nil, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return "", fmt.Errorf("%s is not in a git working tree: %w", dir, err)
-	}
-	return filepath.Clean(strings.TrimSpace(string(out))), nil
-}
-
 // chooseTop is the top repository-wide work runs at. The spelled top keeps
 // the project's spelling, which the lead's paths use — but only when, with
 // symlinks resolved, it is the top git reported. Walking a path up as text
@@ -261,16 +254,6 @@ func projectRel(top, project string) (string, error) {
 		return "", fmt.Errorf("%s is not inside its working tree %s", project, top)
 	}
 	return rel, nil
-}
-
-// Top is the top of the working tree the checkout was cut from, which Dir
-// mirrors: a path under Dir has its counterpart at the same place under Top.
-// It is Root unless Root is a subdirectory.
-func (t *Tree) Top() string {
-	if t.top == "" {
-		return t.Root
-	}
-	return t.top
 }
 
 // seed copies the parent's uncommitted work in and commits it as the baseline.
@@ -343,6 +326,150 @@ func (t *Tree) copyUntracked(ctx context.Context) error {
 	return nil
 }
 
+// Managed checks that dir is one of the checkouts New cuts for project (the
+// directory New was given): a direct child of project's directory under the
+// config root's worktrees, with symlinks resolved on both sides. It returns
+// dir resolved.
+//
+// A run record can name any path — damaged, hand-edited, or from another
+// project — and what Klaudia does with a checkout includes deleting it. So a
+// path is trusted for that by where it really is, never by what a record
+// says it is.
+func Managed(project, dir string) (string, error) {
+	if project == "" || dir == "" {
+		return "", fmt.Errorf("checkout %q: no project recorded for it", dir)
+	}
+	base := filepath.Join(session.ConfigRoot(), "worktrees", session.EncodePath(project))
+	notOurs := fmt.Errorf("%s is not a checkout Klaudia made for %s (those are in %s)", dir, project, base)
+	realBase, err := filepath.EvalSymlinks(base)
+	if err != nil {
+		return "", notOurs
+	}
+	real, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", fmt.Errorf("checkout %s: %w", dir, err)
+	}
+	if filepath.Dir(real) != realBase || filepath.Base(real) == "." {
+		return "", notOurs
+	}
+	return real, nil
+}
+
+// ErrNoBaseline is Open's refusal for a checkout of the right repository, in
+// the right place, with no usable baseline to diff it against. It is the one
+// refusal after which deleting the directory is still safe (Managed and the
+// repository check have passed), which is what a discard does with it.
+var ErrNoBaseline = errors.New("no usable baseline")
+
+// Open takes back an existing checkout — one an earlier process cut for
+// project and never finished with — so its work can be adopted (Adopt),
+// thrown away (Remove) or continued. baseline is the commit it was seeded at;
+// "" reads it from the owner record beside the checkout. The checkout is
+// claimed for this process, so no other process's prune takes it for
+// abandoned.
+//
+// Only a checkout Managed accepts is opened, and only one that git says
+// belongs to project's repository: a path from a record is not trusted to
+// be one. The returned Tree's Root is project, as New's was.
+func Open(ctx context.Context, project, dir, baseline string) (*Tree, error) {
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return nil, fmt.Errorf("checkout %s is gone", dir)
+	}
+	if _, err := Managed(project, dir); err != nil {
+		return nil, err
+	}
+	common, err := commonDir(ctx, dir)
+	if err != nil {
+		return nil, fmt.Errorf("checkout %s is not a git worktree: %w", dir, err)
+	}
+	// The same repository: the checkout and the project share a common dir.
+	// Not path containment — a project may be a linked worktree anywhere (its
+	// common dir names the main checkout, or a bare repository, or a
+	// separate git dir), and only the common dir says which repository a
+	// working tree belongs to.
+	want, err := commonDir(ctx, project)
+	if err != nil {
+		return nil, fmt.Errorf("project %s is not in a git repository: %w", project, err)
+	}
+	if common != want {
+		return nil, fmt.Errorf("checkout %s belongs to the repository at %s, not to %s's (%s)", dir, common, project, want)
+	}
+	if baseline == "" {
+		if _, b, ok := readOwner(dir); ok {
+			baseline = b
+		}
+	}
+	if baseline == "" {
+		return nil, fmt.Errorf("checkout %s: %w recorded", dir, ErrNoBaseline)
+	}
+	if _, err := run(ctx, dir, nil, "rev-parse", "--verify", "--quiet", baseline+"^{commit}"); err != nil {
+		return nil, fmt.Errorf("checkout %s: %w (%s is not a commit there)", dir, ErrNoBaseline, baseline)
+	}
+	top, err := toplevel(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := projectRel(top, project)
+	if err != nil {
+		return nil, err
+	}
+	top = chooseTop(project, rel, top)
+	// Root is the project, as New had it: the Tree a continuation or a merge
+	// works with must be the one the run was cut with.
+	t := &Tree{Root: project, Dir: dir, top: top, rel: rel, base: baseline, aliases: aliases(dir)}
+	_ = writeOwner(dir, baseline)
+	return t, nil
+}
+
+// commonDir is dir's repository, as git's common dir, absolute with symlinks
+// resolved: the one thing every working tree of a repository shares.
+func commonDir(ctx context.Context, dir string) (string, error) {
+	out, err := run(ctx, dir, nil, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return "", err
+	}
+	p := filepath.Clean(strings.TrimSpace(string(out)))
+	if real, err := filepath.EvalSymlinks(p); err == nil {
+		p = real
+	}
+	return p, nil
+}
+
+// toplevel is the top of the working tree dir is in.
+func toplevel(ctx context.Context, dir string) (string, error) {
+	out, err := run(ctx, dir, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in a git working tree: %w", dir, err)
+	}
+	return filepath.Clean(strings.TrimSpace(string(out))), nil
+}
+
+// Top is the top of the working tree the checkout was cut from, which Dir
+// mirrors: a path under Dir has its counterpart at the same place under Top.
+// It is Root unless Root is a subdirectory.
+func (t *Tree) Top() string {
+	if t.top == "" {
+		return t.Root
+	}
+	return t.top
+}
+
+// Baseline is the commit the checkout was seeded at.
+func (t *Tree) Baseline() string { return t.base }
+
+// Commits are the commits made in the checkout beyond its baseline, newest
+// first, as "<short hash> <subject>".
+func (t *Tree) Commits(ctx context.Context) []string { return t.commitsBeyondBase(ctx) }
+
+// MarkRecorded notes beside the checkout that a sub-agent run record refers
+// to it, so pruneStale keeps it however old and clean it looks: the record is
+// the user's to resolve. Remove deletes the mark with the checkout.
+func MarkRecorded(dir, runID string) error {
+	return os.WriteFile(runFile(dir), []byte(runID+"\n"), 0o600)
+}
+
+func runFile(dir string) string { return dir + ".run" }
+
 // Changed lists what the child changed, relative to the repository root.
 func (t *Tree) Changed(ctx context.Context) ([]string, error) {
 	if _, err := run(ctx, t.Dir, nil, "add", "-A"); err != nil {
@@ -359,6 +486,25 @@ func (t *Tree) Changed(ctx context.Context) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// Untouched reports whether the child left nothing in the checkout: no
+// change from the baseline, staged or not, and no commit beyond it. It is
+// true only when git could say so; with no baseline, or any git failure, it
+// returns an error and the caller keeps the checkout.
+func (t *Tree) Untouched(ctx context.Context) (bool, error) {
+	if t.base == "" {
+		return false, fmt.Errorf("checkout %s: %w", t.Dir, ErrNoBaseline)
+	}
+	changed, err := t.Changed(ctx)
+	if err != nil {
+		return false, err
+	}
+	out, err := run(ctx, t.Dir, nil, "rev-list", "--count", t.base+"..HEAD")
+	if err != nil {
+		return false, fmt.Errorf("git rev-list: %w", err)
+	}
+	return len(changed) == 0 && strings.TrimSpace(string(out)) == "0", nil
 }
 
 // adoptLocks serialises adoption, and making a checkout, per repository.
@@ -437,6 +583,14 @@ func (t *Tree) adopt(ctx context.Context) (Report, error) {
 	for _, rel := range names {
 		_, err := run(ctx, t.top, patch, "apply", "--binary", "--whitespace=nowarn", "--include="+rel, "-")
 		if err != nil {
+			// Already there: the file's change reverses cleanly, so the parent
+			// has it — a second adoption of a conflicted run (recovery's
+			// merge) re-applies the files that went through the first time.
+			if _, rerr := run(ctx, t.top, patch, "apply", "--binary", "--whitespace=nowarn",
+				"--reverse", "--check", "--include="+rel, "-"); rerr == nil {
+				rep.Adopted = append(rep.Adopted, rel)
+				continue
+			}
 			rep.Conflicted = append(rep.Conflicted, rel)
 			continue
 		}
@@ -449,8 +603,11 @@ func (t *Tree) adopt(ctx context.Context) (Report, error) {
 // is a tidiness problem, and failing a sub-agent that has already done its work
 // to report one would be a worse trade.
 func (t *Tree) Remove(ctx context.Context) error {
-	defer os.Remove(ownerFile(t.Dir)) //nolint:errcheck // nothing to own any more
+	// The run mark goes either way: nothing is left to keep the checkout for,
+	// so the stale prune may take what a failed removal leaves.
+	defer os.Remove(runFile(t.Dir)) //nolint:errcheck // nor any record to keep it for
 	if _, err := run(ctx, t.Root, nil, "worktree", "remove", "--force", t.Dir); err == nil {
+		_ = os.Remove(ownerFile(t.Dir))
 		return nil
 	}
 	// `git worktree remove` can refuse (a locked or already-broken checkout).
@@ -458,6 +615,12 @@ func (t *Tree) Remove(ctx context.Context) error {
 	// otherwise the repository keeps a reference to a tree nobody can use.
 	err := os.RemoveAll(t.Dir)
 	run(ctx, t.Root, nil, "worktree", "prune") //nolint:errcheck // best effort
+	if err == nil {
+		_ = os.Remove(ownerFile(t.Dir))
+	}
+	// On failure the owner record stays: the prune judges a checkout
+	// abandoned by it (owner gone, clean, old), and without one it never
+	// would, keeping the leftover for good.
 	return err
 }
 
@@ -601,6 +764,9 @@ func pruneStale(ctx context.Context, root, base string, age time.Duration) {
 		if os.Remove(dir) == nil { // only succeeds when empty
 			_ = os.Remove(ownerFile(dir))
 			continue
+		}
+		if _, err := os.Stat(runFile(dir)); err == nil {
+			continue // a run record still refers to it (MarkRecorded)
 		}
 		if !abandonedClean(ctx, dir) {
 			continue
