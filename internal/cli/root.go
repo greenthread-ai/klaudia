@@ -100,6 +100,23 @@ func recordFork(tr *session.Transcript, history []anthropic.BetaMessageParam) er
 	return nil
 }
 
+// recordedPrefix is the system prompt and tools the session at path was last
+// sent with, or an empty Prefix when it records none. model is for a session
+// from before v0.11.1, which recorded the prompt without the line naming it.
+func recordedPrefix(path, model string) *agent.Prefix {
+	p := &agent.Prefix{}
+	updates, err := session.RequestPrefix(path)
+	if err != nil {
+		return p
+	}
+	if len(updates) > 0 {
+		p.Restore(updates)
+	} else if stored, ok, err := session.SystemPrompt(path); err == nil && ok {
+		p.RestoreSystem(stored + prompt.ModelLine(model))
+	}
+	return p
+}
+
 // withoutRecordedDrops removes from a history rebuilt from the transcript at
 // path the thinking blocks the live loop had removed (session.DroppedThinking
 // says why every reader that resumes a conversation needs this). A transcript
@@ -1782,22 +1799,17 @@ func run(cmd *cobra.Command, opts *options) error {
 		}
 	}
 
-	// A resumed session keeps the system prompt it started with when only the
-	// branch, the date, project files or MCP reachability changed: the prompt
-	// is under every thinking block's signature, and a rebuilt one dropped the
-	// whole history's reasoning on each resume. The change is told to the
-	// model on its next prompt instead (prompt.Reconcile).
-	storedPrompt, hasStored := "", false
+	// A resumed session keeps the system prompt and tools it started with: they
+	// are under every thinking block's signature, and rebuilt ones dropped the
+	// whole history's reasoning. The model is told what has changed since
+	// (agent.Prefix, prompt.Changes).
+	prefix := &agent.Prefix{}
 	if resumeID != "" {
-		storedPrompt, hasStored, _ = session.SystemPrompt(session.ExistingPath(cwd, resumeID))
+		prefix = recordedPrefix(session.ExistingPath(cwd, resumeID), string(model))
+		if sessionID != resumeID {
+			prefix.Unsaved() // a fork writes to a file of its own
+		}
 	}
-	var contextNote string
-	sysPrompt, contextNote = prompt.Reconcile(storedPrompt, hasStored, sysPrompt)
-	// Recorded lazily, with the first turn, so a process that never sends a
-	// prompt leaves no transcript behind; and only when this transcript does not
-	// already end on it (a fork writes to a new file, so it records it too).
-	recordPrompt := transcript != nil && (!hasStored || sysPrompt != storedPrompt || sessionID != resumeID)
-	var firstTurnMu sync.Mutex
 
 	loop := agent.New(provider, registry)
 
@@ -1843,20 +1855,12 @@ func run(cmd *cobra.Command, opts *options) error {
 			OnSummary:       onSummary,
 			Hooks:           hooksFor(hookRunner),
 			Plan:            planStore,
+			Prefix:          prefix,
 			Spill:           spill,
 			FallbackModels:  fallbacks(s.Model),
 		}
 		turn.Apply(&opts)
-		firstTurnMu.Lock()
-		if recordPrompt {
-			_ = transcript.RecordSystemPrompt(sysPrompt)
-			recordPrompt = false
-		}
-		if contextNote != "" && opts.Prompt != "" {
-			opts.Prompt = contextNote + "\n\n" + opts.Prompt
-			contextNote = ""
-		}
-		firstTurnMu.Unlock()
+		opts.DescribeSystemChange = prompt.Changes
 		return opts
 	}
 
@@ -2101,6 +2105,9 @@ func run(cmd *cobra.Command, opts *options) error {
 			Plan: func(id string) *plan.Store {
 				return plan.Open(plan.PathFor(session.ConfigRoot(), id))
 			},
+			// Per session, for the same reason; read back from the session's own
+			// transcript when it has one.
+			Prefix:        func(id string) *agent.Prefix { return recordedPrefix(session.ExistingPath(cwd, id), string(model)) },
 			LoadHistory:   acpLoadHistory(cwd),
 			ListSessions:  func() []acp.SessionSummary { return acpSessions(cwd) },
 			Commands:      acpCommands(skills),

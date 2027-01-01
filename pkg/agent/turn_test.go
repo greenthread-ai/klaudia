@@ -39,6 +39,7 @@ func fullTurn() Turn {
 		Mode:       permission.StaticMode(permission.ModeBypassPermissions),
 		Recorder:   stubRecorder{},
 		Plan:       plan.New(""),
+		Prefix:     &Prefix{},
 		ReadText: func(context.Context, string, int, int) (string, error) {
 			return "", nil
 		},
@@ -62,6 +63,7 @@ func TestTurnApplyCopiesEveryField(t *testing.T) {
 		"Mode":       "Permission",
 		"Recorder":   "Recorder",
 		"Plan":       "Plan",
+		"Prefix":     "Prefix",
 		"ReadText":   "ReadText",
 		"Background": "Background",
 	}

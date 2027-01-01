@@ -15,8 +15,9 @@ import (
 // something before the block changed since it was written, and the path says
 // where the check failed. A model mismatch follows a model switch (a fallback,
 // /model) and is expected. Other entry types (a block let through on an
-// unenforced request) are not news to the user. (PR #63.)
-func droppedThinkingNote(ts []api.InputTransformation) string {
+// unenforced request) are not news to the user. (PR #63.) why, if known, is
+// what changed (whyDropped).
+func droppedThinkingNote(ts []api.InputTransformation, why string) string {
 	reasons := map[string]int{}
 	var paths []string
 	for _, t := range ts {
@@ -33,11 +34,15 @@ func droppedThinkingNote(ts []api.InputTransformation) string {
 	}
 	var parts []string
 	if n := reasons["prefix_binding_mismatch"]; n > 0 {
-		s := fmt.Sprintf("%d earlier thinking block(s) dropped: the conversation before them changed after they were written", n)
+		if why == "" {
+			why = "the conversation before them changed after they were written"
+		}
+		s := fmt.Sprintf("%d earlier thinking block(s) dropped: %s", n, why)
 		if len(paths) > 0 {
 			sort.Strings(paths)
 			s += " (first at " + paths[0] + ")"
 		}
+		s += ". The messages and results are all still there; only the reasoning behind them is lost"
 		parts = append(parts, s)
 	}
 	if n := reasons["model_binding_mismatch"]; n > 0 {
@@ -49,6 +54,23 @@ func droppedThinkingNote(ts []api.InputTransformation) string {
 		}
 	}
 	return strings.Join(parts, "; ")
+}
+
+// thinkingSignatures is the signature (or redacted data) of every thinking
+// block in messages.
+func thinkingSignatures(messages []anthropic.BetaMessageParam) []string {
+	var out []string
+	for _, m := range messages {
+		for _, b := range m.Content {
+			switch {
+			case b.OfThinking != nil:
+				out = append(out, b.OfThinking.Signature)
+			case b.OfRedactedThinking != nil:
+				out = append(out, b.OfRedactedThinking.Data)
+			}
+		}
+	}
+	return out
 }
 
 // stripThinking returns messages with every thinking and redacted_thinking

@@ -97,6 +97,9 @@ type Options struct {
 	// process-wide store two threads shared one step list, and each approval
 	// rewrote the other's plan file.
 	Plan func(sessionID string) *plan.Store
+	// Prefix opens a session's kept system prompt and tools (agent.Prefix).
+	// Nil gives each session an empty one.
+	Prefix func(sessionID string) *agent.Prefix
 	// Commands are the /commands offered to the client (Klaudia's skills). See
 	// commands.go for why the built-in slash commands are not among them.
 	Commands []Command
@@ -193,7 +196,8 @@ type session struct {
 	// transcript is this conversation's own persistent record. May be nil.
 	transcript Transcript
 	// plan is this conversation's step list. Never nil.
-	plan *plan.Store
+	plan   *plan.Store
+	prefix *agent.Prefix // the system prompt and tools it was first sent with
 	// cancel aborts the in-flight prompt; nil when idle.
 	cancel context.CancelFunc
 	// cancelled records that the client asked to stop. The spec requires the
@@ -450,6 +454,12 @@ func (a *Agent) open(id string) (s *session, first bool) {
 	if s.plan == nil {
 		s.plan = plan.New("")
 	}
+	if a.opts.Prefix != nil {
+		s.prefix = a.opts.Prefix(id)
+	}
+	if s.prefix == nil {
+		s.prefix = &agent.Prefix{}
+	}
 	return s, first
 }
 
@@ -621,6 +631,7 @@ func (a *Agent) prompt(ctx context.Context, raw json.RawMessage) (any, error) {
 		Mode:     s.currentMode,
 		Recorder: recorder,
 		Plan:     s.plan,
+		Prefix:   s.prefix,
 		ReadText: func(ctx context.Context, path string, line, limit int) (string, error) {
 			return a.readTextFile(ctx, s.id, path, line, limit)
 		},

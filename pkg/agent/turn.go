@@ -83,6 +83,9 @@ type Turn struct {
 	// frontend holds several conversations, and with one store they shared
 	// one step list and one plan file. Nil keeps the caller's store.
 	Plan *plan.Store
+	// Prefix, if set, is this conversation's kept system prompt and tools,
+	// overriding the process-wide one, for the reason Plan is here.
+	Prefix *Prefix
 	// ReadText, if set, reads a text file on the frontend's behalf instead of
 	// from disk: path, a 1-based start line and a line limit (0 for "all"),
 	// returning the requested window.
@@ -128,6 +131,9 @@ func (t Turn) Apply(opts *Options) {
 	}
 	if t.Plan != nil {
 		opts.Plan = t.Plan
+	}
+	if t.Prefix != nil {
+		opts.Prefix = t.Prefix
 	}
 }
 

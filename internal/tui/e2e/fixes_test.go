@@ -3,6 +3,7 @@
 package e2e
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -411,6 +412,49 @@ func TestRestrictedLeavesNoState(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(sessions); len(entries) != 0 {
 		t.Errorf("a restricted run wrote %d session dir(s) under the config root", len(entries))
+	}
+}
+
+// A resume sends the system prompt the session started with, though CLAUDE.md
+// changed in between, and tells the model the line that is new. On a
+// preserved-thinking model a rebuilt prompt cost the whole history's
+// reasoning; here, on the OpenAI path, it cost the prompt cache.
+func TestResumeKeepsTheSystemPrompt(t *testing.T) {
+	env := newEnv(t)
+	claudeMD := filepath.Join(env.Project, "CLAUDE.md")
+	type message struct {
+		Role    string          `json:"role"`
+		Content json.RawMessage `json:"content"`
+	}
+	run := func(rules string, args ...string) (system, last string) {
+		t.Helper()
+		if err := os.WriteFile(claudeMD, []byte("# The project\n\nA fixture.\n\n# Rules\n\n"+rules), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command(klaudiaBin, args...)
+		cmd.Dir, cmd.Env = env.Project, env.environ()
+		env.prompts++
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		var req struct {
+			Messages []message `json:"messages"`
+		}
+		if err := json.Unmarshal([]byte(env.Mock.LastRequestBody()), &req); err != nil || len(req.Messages) < 2 {
+			t.Fatalf("request: %v, %d messages", err, len(req.Messages))
+		}
+		return string(req.Messages[0].Content), string(req.Messages[len(req.Messages)-1].Content)
+	}
+	before, _ := run("Be brief.\n", "-p", "hello")
+	after, told := run("Be brief.\nSay please.\n", "-p", "hello again", "--continue")
+	if before != after {
+		t.Errorf("the resumed session was sent another system prompt:\n%s\n---\n%s", before, after)
+	}
+	if !strings.Contains(told, "Say please.") {
+		t.Errorf("the model was not told of the new rule: %s", told)
+	}
+	if _, told = run("Be brief.\nSay please.\n", "-p", "hello once more", "--continue"); strings.Contains(told, "Say please.") {
+		t.Errorf("told twice: %s", told)
 	}
 }
 

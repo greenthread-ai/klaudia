@@ -49,10 +49,26 @@ What Klaudia does about it (PR #63):
   actually sent (shaping adds messages, so the path does not index the
   caller's history) and hands back the block's signature; the loop removes
   that block (`WithoutThinkingSigned`), and the next request reports nothing.
-  The usual trigger is a resume: the old blocks were signed against the
-  previous process's system prompt, which a new date, branch or project
-  knowledge note changes. Each drop is a notice and a `thinking_dropped` line
-  in the transcript.
+  Each drop is a notice and a `thinking_dropped` line in the transcript, and
+  says what changed since the last request (`whyDropped` in
+  `pkg/agent/prefix.go`).
+- **The system prompt and tools are kept** (`agent.Prefix`). The first request
+  of a conversation fixes both, and every later one sends the same. What has
+  changed since goes to the model as a note in the next message: the prompt's
+  changed lines (`prompt.Changes`), and the new definition of a changed tool.
+  A tool that appears later is sent deferred, which the check ignores, and
+  revealed by a marker like any other; one that goes away stays in the list,
+  and the model is told not to call it. The kept prefix is written to the
+  transcript (`request_prefix` lines, only what changed each time), so a
+  resume, `--fork-session` and ACP `session/load` send it too, in a later
+  release as well: the API documentation asks for exactly that. A conversation
+  is known by its first message, so a compaction or `/clear`, which leaves no
+  reasoning to protect, starts again with the current prompt and tools.
+  What this replaced kept the prompt only when it could tell that nothing of
+  Klaudia's own had changed, and it took a heading inside `MEMORY.md` or
+  `CLAUDE.md` for Klaudia's. Of five recorded resumes it kept the prompt in
+  none. Nothing kept the tools, and `ToolSearch`'s description counts each MCP
+  server's.
 - **A resume removes it too.** The `thinking_dropped` line carries a key for
   each removed block (`session.ThinkingKey`, a hash of the signature), and
   every reader that rebuilds a conversation — `--resume`, `--resume --full`,
@@ -91,9 +107,13 @@ What Klaudia does about it (PR #63):
   from it (`agent.AnnouncedDirs`), where before they were lost and the system
   prompt silently changed back.
 
-Known to remain: a `/model` switch drops the other model's blocks by design.
-The system prompt's model line is a function of the model called, so a
-return to the first model sends the prompt its blocks were written under.
+A `/model` switch no longer changes the system prompt: its model line stays as
+it was and the new model is told in a note. Whether the new model can read the
+old one's blocks is the API's to say, and it drops them if not; measured live,
+Sonnet 5.6 took Sonnet 5.5's.
+
+Known to remain: scaling images down once a request holds more than 20, and
+"summarise up to here", edit the history, and drop the reasoning after the edit.
 
 ## Microcompact
 

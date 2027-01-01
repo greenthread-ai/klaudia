@@ -242,6 +242,15 @@ type Options struct {
 	// loop announces with a "plan" event whenever it changes; see planevent.go.
 	// Nil leaves those tools on the store they were built with.
 	Plan *plan.Store
+	// Prefix keeps the system prompt and tools this conversation first sent,
+	// across Runs and, when the Recorder is a PrefixRecorder, across resumes
+	// (prefix.go). Nil keeps them for this Run only.
+	Prefix *Prefix
+	// DescribeSystemChange words how the system prompt from differs from to,
+	// for the note that tells the model when System is no longer what this
+	// conversation started with. Nil sends a changed System as it is, which
+	// costs the conversation its earlier thinking.
+	DescribeSystemChange func(from, to string) string
 	// Hints are the host's words for its own settings, used where the loop
 	// tells the user or the model how to change one (see api.Hints). The
 	// zero value words that advice neutrally.
@@ -383,6 +392,20 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 	fs := newFailureState()
 
 	messages := append([]anthropic.BetaMessageParam{}, opts.InitialMessages...)
+	if opts.Prefix == nil {
+		opts.Prefix = &Prefix{}
+	}
+	// currentTools is every tool on offer now, the deferred ones marked
+	// defer_loading. ToolSearch reveals one by a marker in the history, not by
+	// changing this list (api/toolreveal.go). What is sent is opts.Prefix's
+	// version of it.
+	currentTools := func() ([]anthropic.BetaToolUnionParam, error) {
+		ts, err := l.buildToolParams(ctx, opts.DeferredTools, opts.Asker != nil)
+		if err == nil && opts.WebTools {
+			ts = append(ts, webToolParams()...)
+		}
+		return ts, err
+	}
 
 	// The two hooks that run before anything is sent. SessionStart fires once
 	// for the process; UserPromptSubmit on every turn that carries a prompt.
@@ -421,6 +444,11 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		userMsg := anthropic.NewBetaUserMessage(promptBlocks(opts.Prompt, injected)...)
 		tellMode(messages, &userMsg, permission.CurrentMode(opts.Permission))
 		tellDirs(messages, &userMsg, opts.ExtraDirs)
+		now, terr := currentTools()
+		if terr != nil {
+			return Result{Messages: messages}, terr
+		}
+		userMsg.Content = append(userMsg.Content, opts.Prefix.notes(messages, opts.System, now, opts.DescribeSystemChange)...)
 		// A plan reloaded on resume reaches the model here, once, on the new
 		// message rather than anywhere earlier: an edit before it would
 		// invalidate the history's thinking blocks.
@@ -473,22 +501,28 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			halted = halted || in.Halt
 		}
 
-		// The tool list for this turn: every tool, the deferred ones marked
-		// defer_loading. ToolSearch reveals one by a marker in the history,
-		// not by changing this list (api/toolreveal.go).
-		toolParams, terr := l.buildToolParams(ctx, opts.DeferredTools, opts.Asker != nil)
+		available, terr := currentTools()
 		if terr != nil {
 			res.Messages = messages
 			return res, terr
 		}
-		if opts.WebTools {
-			toolParams = append(toolParams, webToolParams()...)
+		// An MCP server can come, go or change while the run is under way.
+		if note := opts.Prefix.notes(messages, opts.System, available, opts.DescribeSystemChange); len(note) > 0 {
+			msg := anthropic.NewBetaUserMessage(note...)
+			messages = append(messages, msg)
+			rec("user", msg)
+		}
+		requestPrefixFor := func() requestPrefix {
+			system, toolParams, update := opts.Prefix.request(messages, opts.System, available, opts.DescribeSystemChange)
+			if r, ok := opts.Recorder.(PrefixRecorder); ok && update != nil {
+				_ = r.RecordPrefix(update)
+			}
+			return requestPrefix{system: systemFor(system), tools: toolParams, betas: betas}
 		}
 
 		mode := permission.CurrentMode(opts.Permission)
 		announceMode(mode, emit, &modes)
-		system := systemFor(opts.System)
-		prefix := requestPrefix{system: system, tools: toolParams, betas: betas}
+		prefix := requestPrefixFor()
 
 		// Compaction runs at the top of every turn (docs/compaction.md):
 		// microcompact first (cheap, local), then autocompact (model-based) if
@@ -503,6 +537,9 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// (droppedServerToolPlaceholder) is added once and stays. Sanitising is idempotent, so doing it here costs
 		// nothing on a clean history.
 		messages = sanitizeMessages(messages)
+		// Again, now that compaction may have started the conversation over:
+		// the new one takes the current prompt and tools.
+		prefix = requestPrefixFor()
 
 		// More than 20 images in a request puts every one of them under a
 		// stricter size limit, old ones included, and one over it is a 400 on
@@ -521,8 +558,8 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			Model:     opts.Model,
 			MaxTokens: maxTokens,
 			Messages:  messages,
-			System:    system,
-			Tools:     toolParams,
+			System:    prefix.system,
+			Tools:     prefix.tools,
 			Betas:     betas,
 		}
 		// Only set when the user asked for a level. An empty OutputConfig is
@@ -536,7 +573,19 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		l.rememberPrefix(prefix)
 		estimateAtSend := compaction.EstimateTokens(messages)
 		var dropped []api.InputTransformation
-		assistant, finalText, err := l.streamTurn(ctx, params, emit, opts.PartialMessages, func(ts []api.InputTransformation) { dropped = ts })
+		request := sentRequest{tools: prefix.tools, messages: messages}
+		for _, b := range prefix.system {
+			request.system += b.Text
+		}
+		previous := opts.Prefix.sent(request)
+		var dropNote string
+		assistant, finalText, err := l.streamTurn(ctx, params, emit, opts.PartialMessages, func(ts []api.InputTransformation) {
+			dropped = ts
+			dropNote = droppedThinkingNote(ts, whyDropped(previous, request))
+			if dropNote != "" && emit != nil {
+				emit(Event{Type: EventNotice, Content: dropNote})
+			}
+		})
 		// The API dropped these blocks for this request only; the history
 		// still holds them, and left alone they went out again every turn
 		// and were dropped again (measured live). Remove them now, so the
@@ -549,9 +598,9 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// sessions went undiagnosed for days because nothing on disk said
 		// they had happened. The signatures go with it, so a resume removes
 		// the same blocks this history no longer has.
-		if note := droppedThinkingNote(dropped); note != "" || len(removed) > 0 {
+		if dropNote != "" || len(removed) > 0 {
 			if r, ok := opts.Recorder.(ThinkingDropRecorder); ok {
-				_ = r.RecordThinkingDropped(note, removed)
+				_ = r.RecordThinkingDropped(dropNote, removed)
 			}
 		}
 		if limit, ok := api.ManyImageLimit(err); ok && !imagesRecovered {
@@ -594,9 +643,15 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 			// removal, which the check accepts; the model re-plans without
 			// its earlier reasoning. (PR #63.)
 			bindingRecovered = true
+			sigs := thinkingSignatures(messages)
 			messages = stripThinking(messages)
+			note := "earlier reasoning could not be replayed (the conversation before it changed) — continuing without it"
+			// Recorded like a drop, or a resume would put the blocks back.
+			if r, ok := opts.Recorder.(ThinkingDropRecorder); ok {
+				_ = r.RecordThinkingDropped(note, sigs)
+			}
 			if emit != nil {
-				emit(Event{Type: EventNotice, Content: "earlier reasoning could not be replayed (the conversation before it changed) — continuing without it"})
+				emit(Event{Type: EventNotice, Content: note})
 			}
 			continue
 		}
@@ -1065,9 +1120,6 @@ func (l *Loop) streamTurn(ctx context.Context, params anthropic.BetaMessageNewPa
 		},
 		OnRawEvent: rawSink,
 		OnTransformations: func(ts []api.InputTransformation) {
-			if note := droppedThinkingNote(ts); note != "" && emit != nil {
-				emit(Event{Type: EventNotice, Content: note})
-			}
 			if onDropped != nil {
 				onDropped(ts)
 			}

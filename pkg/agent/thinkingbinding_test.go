@@ -19,13 +19,13 @@ func TestDroppedThinkingNote(t *testing.T) {
 		{Type: "thinking_dropped", Reason: "prefix_binding_mismatch", Path: "messages.9.content.0"},
 		{Type: "thinking_dropped", Reason: "model_binding_mismatch"},
 		{Type: "thinking_mismatch_allowed", Reason: "prefix_binding_mismatch"},
-	})
-	for _, want := range []string{"2 earlier thinking block(s) dropped", "messages.7.content.0", "1 thinking block(s) from another model"} {
+	}, "the system prompt changed")
+	for _, want := range []string{"2 earlier thinking block(s) dropped: the system prompt changed", "messages.7.content.0", "1 thinking block(s) from another model"} {
 		if !strings.Contains(note, want) {
 			t.Errorf("note %q lacks %q", note, want)
 		}
 	}
-	if droppedThinkingNote([]api.InputTransformation{{Type: "thinking_mismatch_allowed"}}) != "" || droppedThinkingNote(nil) != "" {
+	if droppedThinkingNote([]api.InputTransformation{{Type: "thinking_mismatch_allowed"}}, "") != "" || droppedThinkingNote(nil, "") != "" {
 		t.Error("nothing dropped, but a note was written")
 	}
 }

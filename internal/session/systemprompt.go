@@ -6,9 +6,9 @@ import (
 	"os"
 )
 
-// SubtypeSystemPrompt records the system prompt a session runs under, in
-// Content. Read and ReadForResume skip it; a resume reads it back through
-// SystemPrompt.
+// SubtypeSystemPrompt recorded the system prompt a session runs under, in
+// Content, until v0.11.0. SubtypeRequestPrefix has replaced it, and holds the
+// tools too; this one is only read, for the sessions that have it.
 //
 // It exists because a thinking block's signature covers the system prompt.
 // The prompt is rebuilt by every process, and it names the git branch and
@@ -19,12 +19,6 @@ import (
 // whole history since the one before, after the branch moved from main to two
 // goal branches and the date rolled over.
 const SubtypeSystemPrompt = "system_prompt"
-
-// RecordSystemPrompt notes the system prompt this session's requests are sent
-// with. The last one recorded is the one a resume reuses.
-func (t *Transcript) RecordSystemPrompt(prompt string) error {
-	return t.recordSystem(Entry{Subtype: SubtypeSystemPrompt, Content: prompt})
-}
 
 // SystemPrompt returns the last system prompt the transcript at path records,
 // and false when it records none (a session written before the entry

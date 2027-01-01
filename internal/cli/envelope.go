@@ -74,6 +74,19 @@ func (m multiRecorder) RecordThinkingDropped(note string, signatures []string) e
 	return first
 }
 
+// RecordPrefix forwards like RecordCompaction, for the same reason.
+func (m multiRecorder) RecordPrefix(update json.RawMessage) error {
+	var first error
+	for _, r := range m {
+		if pr, ok := r.(agent.PrefixRecorder); ok {
+			if err := pr.RecordPrefix(update); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
 // RecordSearchDropped forwards like RecordCompaction, for the same reason.
 func (m multiRecorder) RecordSearchDropped(note string, refs []string) error {
 	var first error

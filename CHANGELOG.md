@@ -5,6 +5,20 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **A conversation keeps its earlier reasoning when Klaudia's prompt or tools
+  change.** On newer Claude models reasoning is valid only while the system
+  prompt and tools before it stay the same. An upgrade, a note added to memory,
+  an edited `CLAUDE.md`, an MCP server reloading, a new skill or `/model` each
+  changed one of them, and the API dropped all of it ("N earlier thinking
+  block(s) dropped"). A conversation is now sent the prompt and tools it
+  started with, across resumes and upgrades, and the model is told what has
+  changed since. Compacting or clearing starts afresh with the current ones.
+  Checked live: three such changes dropped reasoning three times before, and
+  not at all after.
+- **The dropped-reasoning notice says why**: which part changed, and that the
+  messages and results are all still there.
+
 ## v0.11.0 — 2027-01-01
 
 ### Added

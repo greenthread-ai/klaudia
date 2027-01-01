@@ -5,15 +5,20 @@ import (
 	"testing"
 )
 
+// recordOldPrompt writes the line versions up to v0.11.0 wrote.
+func recordOldPrompt(tr *Transcript, prompt string) error {
+	return tr.recordSystem(Entry{Subtype: SubtypeSystemPrompt, Content: prompt})
+}
+
 func TestSystemPromptRoundTripLastWins(t *testing.T) {
 	tr := newTestTranscript(t)
-	if err := tr.RecordSystemPrompt("first"); err != nil {
+	if err := recordOldPrompt(tr, "first"); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Record("user", json.RawMessage(`{"role":"user","content":"hi"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := tr.RecordSystemPrompt("second"); err != nil {
+	if err := recordOldPrompt(tr, "second"); err != nil {
 		t.Fatal(err)
 	}
 	got, ok, err := SystemPrompt(tr.w.Path())
@@ -35,7 +40,7 @@ func TestSystemPromptAbsent(t *testing.T) {
 // The entry must be invisible to every reader that rebuilds a conversation.
 func TestSystemPromptSkippedByReaders(t *testing.T) {
 	tr := newTestTranscript(t)
-	if err := tr.RecordSystemPrompt("You are Klaudia."); err != nil {
+	if err := recordOldPrompt(tr, "You are Klaudia."); err != nil {
 		t.Fatal(err)
 	}
 	if err := tr.Record("user", json.RawMessage(`{"role":"user","content":"hi"}`)); err != nil {
