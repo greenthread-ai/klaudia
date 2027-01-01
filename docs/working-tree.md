@@ -167,6 +167,30 @@ conflict: the precise failure the feature exists to remove. Measured, not
 assumed — without the lock, two concurrent adoptions of one file reported
 success twice and kept one version.
 
+### A project in a subdirectory
+
+A checkout mirrors the whole working tree, so repository-wide work runs at
+the working tree's top (`Tree.Top`), not at `Root`: seeding, applying the
+child's changes, and mapping paths back (`Rewrite`, `Origin`). From a
+subdirectory, `git apply` silently skips every path outside it (exit 0, the
+change simply lost), and `ls-files` lists paths relative to it, which put the
+parent's untracked files at the wrong place in the checkout. Measured with
+git directly, then pinned by
+`TestASubdirectoryProjectSeedsAndAdoptsTheWholeTree`. Released versions lose
+work this way (confirmed on v0.13.0: two files changed, both reported
+applied, one lost). `Top` is spelled the way `Root` is (`/var/…`, not git's
+resolved `/private/var/…`), because the lead's paths are — but only when,
+with symlinks resolved, that spelling is the top git reported
+(`chooseTop`). Walking a path up as text is not walking the directory up.
+With `/tmp/other/link` → `/tmp/repo/sub`, the spelled top of
+`/tmp/other/link` is `/tmp/other`, an unrelated folder, and Adopt wrote the
+child's change into it (found by the maintainer, with that folder a
+repository of its own). Then git's top is used, and `Tree.Project` names the
+project as the lead spells it, so relocation maps `/tmp/other/link/…` onto
+the project's place in the checkout and `Rewrite` maps it back. `Ignored`
+resolves a path before asking git, because one spelled through such a link
+is outside the repository as git sees it.
+
 ### When the child fails
 
 A failed or interrupted sub-agent keeps its checkout, and the error says where

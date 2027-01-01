@@ -412,15 +412,8 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 	}
 	// Paths the lead wrote into the prompt name its checkout; a sub-agent
 	// with a worktree is sent to the same places in that (relocate.go).
-	var reloc *relocation
-	if o, ok := ws.(workspaceOrigin); ok && ws != nil {
-		reloc = newRelocation(o.Origin(), ws.Dir())
-		if reloc != nil {
-			if ig, ok := ws.(workspaceIgnores); ok {
-				reloc.ignored = ig.Ignored
-			}
-			reloc.readOnlyCommand = s.readOnlyCommand
-		}
+	reloc := relocationFor(ws, s.readOnlyCommand)
+	if reloc != nil {
 		prompt = reloc.prompt(prompt)
 	}
 

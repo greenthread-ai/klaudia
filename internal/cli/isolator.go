@@ -37,7 +37,11 @@ func (gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Works
 type gitWorkspace struct{ t *worktree.Tree }
 
 func (w gitWorkspace) Dir() string    { return w.t.Dir }
-func (w gitWorkspace) Origin() string { return w.t.Root }
+func (w gitWorkspace) Origin() string { return w.t.Top() }
+
+// Project is the project as the lead spells it, when that is not under
+// Origin (agent's workspaceProject): opened through an outside link.
+func (w gitWorkspace) Project() (string, string, bool) { return w.t.Project() }
 
 // Ignored says whether a path in the checkout the worktree was cut from is
 // git-ignored there, so a sub-agent can read it at its original path.
@@ -55,5 +59,5 @@ func (w gitWorkspace) Remove(ctx context.Context) error { return w.t.Remove(ctx)
 func (w gitWorkspace) Adopt(ctx context.Context) (agent.AdoptResult, error) {
 	rep, err := w.t.Adopt(ctx)
 	return agent.AdoptResult{Summary: rep.Summary(), Conflicted: len(rep.Conflicted) > 0, Empty: rep.Empty(),
-		Applied: rep.AdoptedIn(w.t.Root), Commits: rep.Commits}, err
+		Applied: rep.AdoptedIn(w.t.Top()), Commits: rep.Commits}, err
 }

@@ -63,11 +63,19 @@ import (
 
 // Tree is one isolated checkout.
 type Tree struct {
-	// Root is the repository the checkout was cut from.
+	// Root is the directory the checkout was cut for: the one New was given.
+	// It may be a subdirectory of a working tree.
 	Root string
 	// Dir is the checkout itself.
 	Dir string
 
+	// top is the top of Root's working tree, where repository-wide work is
+	// done: seeding, applying the child's changes, and mapping paths. From a
+	// subdirectory, `git apply` silently skips every path outside it and
+	// `ls-files` lists paths relative to it, so none of that runs at Root.
+	top string
+	// rel is Root's place under top ("." for top itself).
+	rel string
 	// base is the commit holding the parent's working state at creation. The
 	// child's changes are everything that differs from it.
 	base string
@@ -96,12 +104,12 @@ type Report struct {
 // Empty reports whether the child changed nothing.
 func (r Report) Empty() bool { return len(r.Adopted) == 0 && len(r.Conflicted) == 0 }
 
-// AdoptedIn are the adopted paths made absolute under root, the repository
-// the checkout was cut from (Tree.Root).
-func (r Report) AdoptedIn(root string) []string {
+// AdoptedIn are the adopted paths made absolute under top, the top of the
+// working tree the checkout was cut from (Tree.Top).
+func (r Report) AdoptedIn(top string) []string {
 	var out []string
 	for _, p := range r.Adopted {
-		out = append(out, filepath.Join(root, filepath.FromSlash(p)))
+		out = append(out, filepath.Join(top, filepath.FromSlash(p)))
 	}
 	return out
 }
@@ -160,9 +168,18 @@ const staleAfter = 7 * 24 * time.Hour
 // New cuts a checkout from root holding the same working state, and returns it.
 // label is a human hint used in the directory name (the sub-agent type).
 func New(ctx context.Context, root, label string) (*Tree, error) {
+	top, err := toplevel(ctx, root)
+	if err != nil {
+		return nil, err
+	}
+	rel, err := projectRel(top, root)
+	if err != nil {
+		return nil, err
+	}
+	top = chooseTop(root, rel, top)
 	// One at a time, and not while another child's work is being applied: the
 	// seed would hold half of it.
-	defer lockRepo(root)()
+	defer lockRepo(top)()
 	dir, err := reserve(root, label)
 	if err != nil {
 		return nil, err
@@ -177,7 +194,7 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 		_ = os.Remove(ownerFile(dir))
 		return nil, fmt.Errorf("git worktree add: %w", err)
 	}
-	t := &Tree{Root: root, Dir: dir, aliases: aliases(dir)}
+	t := &Tree{Root: root, Dir: dir, top: top, rel: rel, aliases: aliases(dir)}
 	if err := t.seed(ctx); err != nil {
 		// A checkout that does not hold the parent's state is worse than none:
 		// the child would silently work against the last commit.
@@ -188,11 +205,79 @@ func New(ctx context.Context, root, label string) (*Tree, error) {
 	return t, nil
 }
 
+// toplevel is the top of the working tree dir is in.
+func toplevel(ctx context.Context, dir string) (string, error) {
+	out, err := run(ctx, dir, nil, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return "", fmt.Errorf("%s is not in a git working tree: %w", dir, err)
+	}
+	return filepath.Clean(strings.TrimSpace(string(out))), nil
+}
+
+// chooseTop is the top repository-wide work runs at. The spelled top keeps
+// the project's spelling, which the lead's paths use — but only when, with
+// symlinks resolved, it is the top git reported. Walking a path up as text
+// is not walking the directory up: with /other/link -> /repo/sub, the
+// spelled top of /other/link is /other, an unrelated folder (found by the
+// maintainer: Adopt wrote the child's change into /other, a repository of its
+// own). Then git's top is used, and Project maps the lead's spelling.
+func chooseTop(project, rel, gitTop string) string {
+	spelled := spelledTop(project, rel)
+	rs, err1 := filepath.EvalSymlinks(spelled)
+	rg, err2 := filepath.EvalSymlinks(gitTop)
+	if err1 == nil && err2 == nil && rs == rg {
+		return spelled
+	}
+	return gitTop
+}
+
+// spelledTop is the working tree's top spelled the way project is: project
+// with rel's components walked back off it. git reports the top with
+// symlinks resolved (/private/var/… for /var/…), and paths from the lead are
+// spelled like the project, so relocation and Rewrite must match that
+// spelling, not git's. Only chooseTop may use it, since it is text.
+func spelledTop(project, rel string) string {
+	top := filepath.Clean(project)
+	if rel == "." {
+		return top
+	}
+	for range strings.Split(rel, string(filepath.Separator)) {
+		top = filepath.Dir(top)
+	}
+	return top
+}
+
+// projectRel is where project sits in the working tree whose top is top:
+// "." for the top itself. Both sides are resolved, since git reports the top
+// with symlinks resolved and the project may be spelled through one.
+func projectRel(top, project string) (string, error) {
+	rt, err1 := filepath.EvalSymlinks(top)
+	rp, err2 := filepath.EvalSymlinks(project)
+	if err1 != nil || err2 != nil {
+		return "", fmt.Errorf("cannot place %s in its working tree %s", project, top)
+	}
+	rel, err := filepath.Rel(rt, rp)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("%s is not inside its working tree %s", project, top)
+	}
+	return rel, nil
+}
+
+// Top is the top of the working tree the checkout was cut from, which Dir
+// mirrors: a path under Dir has its counterpart at the same place under Top.
+// It is Root unless Root is a subdirectory.
+func (t *Tree) Top() string {
+	if t.top == "" {
+		return t.Root
+	}
+	return t.top
+}
+
 // seed copies the parent's uncommitted work in and commits it as the baseline.
 func (t *Tree) seed(ctx context.Context) error {
 	// Tracked changes, staged and unstaged together: `diff HEAD` is the whole
 	// delta, and it reads the parent's index without writing to it.
-	patch, err := run(ctx, t.Root, nil, "diff", "HEAD", "--binary", "--no-renames")
+	patch, err := run(ctx, t.top, nil, "diff", "HEAD", "--binary", "--no-renames")
 	if err != nil {
 		return fmt.Errorf("git diff HEAD: %w", err)
 	}
@@ -236,7 +321,7 @@ func (t *Tree) seed(ctx context.Context) error {
 // invisible to `git diff`, so without this a child asked about a brand-new file
 // would report that it does not exist.
 func (t *Tree) copyUntracked(ctx context.Context) error {
-	out, err := run(ctx, t.Root, nil, "ls-files", "--others", "--exclude-standard", "-z")
+	out, err := run(ctx, t.top, nil, "ls-files", "--others", "--exclude-standard", "-z")
 	if err != nil {
 		return fmt.Errorf("git ls-files: %w", err)
 	}
@@ -244,7 +329,7 @@ func (t *Tree) copyUntracked(ctx context.Context) error {
 		if rel == "" {
 			continue
 		}
-		src := filepath.Join(t.Root, rel)
+		src := filepath.Join(t.top, rel)
 		info, err := os.Lstat(src)
 		if err != nil || !info.Mode().IsRegular() {
 			// Gone between listing and copying, or a symlink/socket. Not worth
@@ -299,7 +384,7 @@ func lockRepo(root string) func() {
 // Nothing is staged and nothing is committed: `git apply` without --index
 // touches files only, so the user's staging area is exactly as they left it.
 func (t *Tree) Adopt(ctx context.Context) (Report, error) {
-	defer lockRepo(t.Root)()
+	defer lockRepo(t.top)()
 	rep, err := t.adopt(ctx)
 	rep.Commits = t.commitsBeyondBase(ctx)
 	return rep, err
@@ -343,14 +428,14 @@ func (t *Tree) adopt(ctx context.Context) (Report, error) {
 		// mtime-only touch); there is then nothing to apply.
 		return Report{}, nil
 	}
-	if _, err := run(ctx, t.Root, patch, "apply", "--binary", "--whitespace=nowarn", "-"); err == nil {
+	if _, err := run(ctx, t.top, patch, "apply", "--binary", "--whitespace=nowarn", "-"); err == nil {
 		return Report{Adopted: names}, nil
 	}
 	// The whole patch did not fit. Retry per file: usually one file moved
 	// underneath us and the rest are fine.
 	var rep Report
 	for _, rel := range names {
-		_, err := run(ctx, t.Root, patch, "apply", "--binary", "--whitespace=nowarn", "--include="+rel, "-")
+		_, err := run(ctx, t.top, patch, "apply", "--binary", "--whitespace=nowarn", "--include="+rel, "-")
 		if err != nil {
 			rep.Conflicted = append(rep.Conflicted, rel)
 			continue
@@ -381,8 +466,28 @@ func (t *Tree) Remove(ctx context.Context) error {
 // (seed), so a child reading one must read the parent's copy. Any failure
 // answers false: the caller then treats the path as an ordinary one.
 func (t *Tree) Ignored(ctx context.Context, path string) bool {
+	// Through the link, as the lead may spell it, the path is not inside the
+	// repository as far as git is concerned: resolve its directory first.
+	if real, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
+		path = filepath.Join(real, filepath.Base(path))
+	}
 	_, err := run(ctx, t.Root, nil, "check-ignore", "--quiet", "--", path)
 	return err == nil
+}
+
+// Project is the project as the lead spells it and its place in the
+// checkout, when that spelling is not under Top — a project opened through a
+// symlink to a subdirectory from outside its repository. ok is false when Top
+// covers it, which is every other case.
+func (t *Tree) Project() (spelled, inCheckout string, ok bool) {
+	rel := t.rel
+	if rel == "" {
+		rel = "."
+	}
+	if filepath.Clean(t.Root) == filepath.Join(t.Top(), rel) {
+		return "", "", false
+	}
+	return filepath.Clean(t.Root), filepath.Join(t.Dir, rel), true
 }
 
 // Rewrite maps checkout paths in text back to the parent repository.
@@ -398,9 +503,15 @@ func (t *Tree) Rewrite(s string) string {
 	// Longest first. The resolved spelling usually *contains* the unresolved
 	// one (/private/var/... holds /var/...), so substituting the short alias
 	// first leaves the prefix behind: "/private/var/x/main.go" became
-	// "/private<root>/main.go".
+	// "/private<root>/main.go". A project reached through a link from outside
+	// its repository maps back to the lead's spelling of it first.
+	if spelled, inCheckout, ok := t.Project(); ok {
+		for _, a := range longestFirst(aliases(inCheckout)) {
+			s = strings.ReplaceAll(s, a, spelled)
+		}
+	}
 	for _, a := range longestFirst(t.aliases) {
-		s = strings.ReplaceAll(s, a, t.Root)
+		s = strings.ReplaceAll(s, a, t.Top())
 	}
 	return s
 }

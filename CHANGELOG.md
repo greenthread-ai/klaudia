@@ -5,6 +5,15 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Fixed
+- **Work from a sub-agent in a project that is a subdirectory of its
+  repository is no longer lost.** Its changes were applied from the
+  subdirectory, where `git apply` skips every path outside it without an
+  error, so a change there was reported as applied and never arrived
+  (seen on v0.13.0: two files changed, both reported applied, one lost). The
+  parent's untracked files were also seeded into the wrong place in the
+  checkout. Both now happen at the top of the working tree.
+
 ## v0.13.0 — 2027-01-01
 
 ### Added

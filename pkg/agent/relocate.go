@@ -51,6 +51,12 @@ type relocation struct {
 	// readOnlyCommand reports whether a shell command only reads. nil: none
 	// is taken to.
 	readOnlyCommand func(cmd string) bool
+
+	// also maps the project as the lead spells it, when that spelling is not
+	// under name: a project opened through a symlink to a subdirectory from
+	// outside its repository (/other/link -> /repo/sub). Its paths go to the
+	// project's place in the checkout. Applied first; nil: nothing extra.
+	also *relocation
 }
 
 // newRelocation maps from onto to, or nil when there is nothing to map.
@@ -87,6 +93,7 @@ func (r *relocation) text(s string, reads bool) string {
 	if r == nil {
 		return s
 	}
+	s = r.also.text(s, reads)
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		if i == 0 || !pathByte(s[i-1]) {
@@ -262,4 +269,43 @@ type workspaceOrigin interface {
 // read such a file at its original path. Optional, like workspaceOrigin.
 type workspaceIgnores interface {
 	Ignored(path string) bool
+}
+
+// workspaceProject is implemented by a Workspace whose project, as the lead
+// spells it, is not under its Origin — one opened through a symlink to a
+// subdirectory from outside its repository. Project gives that spelling and
+// the project's place in the workspace; ok is false when Origin covers it.
+// Optional, like workspaceOrigin.
+type workspaceProject interface {
+	Project() (spelled, inWorkspace string, ok bool)
+}
+
+// relocationFor is how the spawner keeps a sub-agent in its workspace: the
+// parent's checkout mapped onto it, and the project as the lead spells it
+// when that is somewhere else. nil for a workspace that cannot say where it
+// was cut from.
+func relocationFor(ws Workspace, readOnlyCommand func(string) bool) *relocation {
+	o, ok := ws.(workspaceOrigin)
+	if !ok {
+		return nil
+	}
+	r := newRelocation(o.Origin(), ws.Dir())
+	if r == nil {
+		return nil
+	}
+	if p, ok := ws.(workspaceProject); ok {
+		if from, to, ok := p.Project(); ok {
+			r.also = newRelocation(from, to)
+		}
+	}
+	for _, x := range []*relocation{r, r.also} {
+		if x == nil {
+			continue
+		}
+		if ig, ok := ws.(workspaceIgnores); ok {
+			x.ignored = ig.Ignored
+		}
+		x.readOnlyCommand = readOnlyCommand
+	}
+	return r
 }
