@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"charm.land/bubbles/v2/spinner"
@@ -653,6 +654,9 @@ type Model struct {
 	glamWidth int
 	// glamTables are renderers sized for individual tables (tableRenderer).
 	glamTables map[int]*glamour.TermRenderer
+	// swarmOn is swarm mode; swarmPaused holds it off during a goal or plan
+	// run. Atomic because the loop reads them while a turn runs (swarming).
+	swarmOn, swarmPaused atomic.Bool
 	// Intro banner inputs, so it can be regenerated (recoloured) on theme change.
 	// introTagline is chosen once so it stays stable across regenerations.
 	introModel, introBranch, introTagline string
@@ -687,6 +691,7 @@ func New(ctx context.Context, run RunFunc, history []anthropic.BetaMessageParam,
 		history: history,
 		sess:    sess,
 	}
+	m.swarmOn.Store(sess.Swarm != nil && agent.SwarmMode(history))
 	// Background sub-agents live as long as the session, and report through
 	// the event channel like everything else the TUI hears from other
 	// goroutines. The send gives up once the session is over, so a task that

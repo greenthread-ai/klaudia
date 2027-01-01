@@ -469,8 +469,9 @@ sub-agents in the foreground.
 **Several at once.** Read-only sub-agents (Explore, Plan) launched in one reply
 run side by side; ones that change files take turns unless they are sent to the
 background. Up to 5 work at a time, foreground and background together, and the
-rest wait for a slot. `/swarm 8` changes that for the session, `/swarm <task>`
-(or `/swarm 3 <task>`) has Klaudia split a task between them, and `[subagents]
+rest wait for a slot. `/swarm <task>` has Klaudia split a task between them,
+`/swarm on` has it do so for every request that divides until `/swarm off`, in
+plan mode too, `/swarm 8` changes how many work at once for the session, and `[subagents]
 parallel` in `~/.klaudia/config.toml` sets the default (1–16; a project's config
 may lower it, not raise it). Each one spends tokens of its own. See
 `docs/swarm.md`.

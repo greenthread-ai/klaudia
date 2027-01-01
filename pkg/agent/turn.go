@@ -69,6 +69,10 @@ type Turn struct {
 	// of them. Nil keeps the caller's own Permission context, which is what a
 	// frontend with one fixed mode wants.
 	Mode func() permission.Mode
+	// Swarm, if set, reports whether the user has asked for work to be split
+	// between sub-agents (swarmmode.go), read live as Mode is. Nil is a
+	// frontend without the setting.
+	Swarm func() bool
 	// Recorder, if set, is the transcript this turn belongs to, overriding the
 	// process-wide one the caller opened.
 	//
@@ -118,6 +122,7 @@ func (t Turn) Apply(opts *Options) {
 	opts.BeforeEdit = t.BeforeEdit
 	opts.ReadText = t.ReadText
 	opts.Background = t.Background
+	opts.Swarm = t.Swarm
 	// Overridden, not cleared: a nil Mode leaves whatever permission context
 	// the caller built, so a frontend with one fixed mode need not restate it
 	// on every turn.

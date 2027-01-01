@@ -103,6 +103,7 @@ func (m *Model) startGoalLoop(args []string) (tea.Model, tea.Cmd) {
 	m.loopStubFixing, m.loopVerifying = false, false
 	m.appendLine(bannerStyle.Render(fmt.Sprintf("Goal loop: up to %d iterations against %s. Esc or /goal stop to halt.", n, specPath)))
 
+	m.pauseSwarm()
 	prompt := m.prepareFirstLoopTurn(specPath, n)
 	m.setState(stateRunning)
 	return m, m.startTurn(prompt)
@@ -277,6 +278,7 @@ func (m *Model) startPlanRun(n int, fromApproval bool) {
 	m.loopTotal, m.loopRemaining, m.loopSpecPath = n, n, ""
 	m.loopStubFixing, m.loopVerifying, m.loopWrapUp = false, false, false
 	m.loopSpanOpen = fromApproval
+	m.pauseSwarm()
 }
 
 // runPlan is /plan run [N]: resume the approved plan when it has steps left.

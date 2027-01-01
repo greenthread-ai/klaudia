@@ -5,6 +5,16 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **Swarm mode: `/swarm on` and `/swarm off`.** While it is on, Klaudia splits
+  any request that divides between sub-agents, in plan mode for the research as
+  well. `/swarm on 3` also sets how many run at once. It is off by default,
+  shows in the status line, and is paused during `/goal run` and `/plan run`.
+
+### Fixed
+- Plan mode asked about `CDPATH= cd -- dir && …` since v0.11.2. Clearing
+  `CDPATH` changes nothing about what the commands do, so it no longer asks.
+
 ## v0.11.2 — 2027-01-01
 
 ### Fixed

@@ -114,6 +114,10 @@ func (m *Model) startTurn(prompt string) tea.Cmd {
 		// dispatch rather than waiting for the next turn boundary.
 		Mode: m.liveMode(),
 	}
+	if m.sess != nil && m.sess.Swarm != nil {
+		m.swarmPaused.Store(inLoop)
+		turn.Swarm = m.swarming
+	}
 	// Sub-agents the model sends to the background report back here, as a
 	// steering message or a new turn (onBackgroundDone). Assigned only when
 	// set: a nil *Background in the interface would be a non-nil runner.

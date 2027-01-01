@@ -198,6 +198,8 @@ type Options struct {
 	// instead of from disk. See Turn.ReadText for why a frontend would want
 	// that; nil reads disk.
 	ReadText func(ctx context.Context, path string, line, limit int) (string, error)
+	// Swarm, if set, reports whether swarm mode is on. See Turn.Swarm.
+	Swarm func() bool
 	// ExtraDirs are the directories added with /add-dir, told to the model in
 	// the prompt message, not the system prompt (workdirs.go).
 	ExtraDirs []string
@@ -444,6 +446,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		userMsg := anthropic.NewBetaUserMessage(promptBlocks(opts.Prompt, injected)...)
 		tellMode(messages, &userMsg, permission.CurrentMode(opts.Permission))
 		tellDirs(messages, &userMsg, opts.ExtraDirs)
+		tellSwarm(messages, &userMsg, opts.Swarm)
 		now, terr := currentTools()
 		if terr != nil {
 			return Result{Messages: messages}, terr
@@ -848,6 +851,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		// A tool can change the mode (approving a plan does), so the next
 		// request is told here, in the message carrying the results.
 		tellMode(messages, &toolResultMsg, permission.CurrentMode(opts.Permission))
+		tellSwarm(messages, &toolResultMsg, opts.Swarm)
 		outOfTurns := opts.MaxTurns > 0 && res.NumTurns >= opts.MaxTurns
 		wrapUp = outOfTurns && opts.SubAgent
 		if wrapUp {

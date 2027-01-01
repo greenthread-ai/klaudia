@@ -74,7 +74,7 @@ func AnnouncedDirs(history []anthropic.BetaMessageParam) []string {
 }
 
 // IsContextNote reports whether text is a block the loop added to a user
-// message to tell the model about its setting (the permission mode, extra
+// message to tell the model about its setting (the permission mode, swarm mode, extra
 // directories, a step list gone stale, a turn limit reached, a changed system
 // prompt or tool, a tool revealed) rather than something the user wrote.
 func IsContextNote(text string) bool {
@@ -83,5 +83,5 @@ func IsContextNote(text string) bool {
 		return true
 	}
 	return strings.HasPrefix(text, dirsHeader) || strings.HasPrefix(text, "# Permission mode: ") ||
-		strings.HasPrefix(text, planNudgeHeader) || strings.HasPrefix(text, outOfTurnsHeader)
+		strings.HasPrefix(text, swarmHeader) || strings.HasPrefix(text, planNudgeHeader) || strings.HasPrefix(text, outOfTurnsHeader)
 }

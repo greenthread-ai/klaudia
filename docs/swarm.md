@@ -80,6 +80,26 @@ The banner mentions `/swarm` in a git project of 300 or more tracked files, at
 most three times per machine, and not where it has already been used. The file
 count is a guess at where a sub-agent costs less than reading things directly.
 
+## Swarm mode: `/swarm on`
+
+The same request, standing: the model splits whatever divides, on every turn,
+until `/swarm off`. `/swarm on 3` sets the limit as well. Off by default, because
+it spends tokens, and in the status line while it is on.
+
+- **It is a note in the conversation** (`pkg/agent/swarmmode.go`), added when
+  the setting changes, as the permission mode is. The system prompt does not
+  move, so nothing is lost from the cache or from earlier reasoning. A resume
+  reads the setting back from the conversation; a compaction or `/clear` has it
+  told again.
+- **Plan mode** gets read-only sub-agents for the research, one plan written by
+  the main agent, and the independent steps marked in it.
+- **It is paused during `/goal run` and `/plan run`**, and says so. An iteration
+  is asked for the single next step, and the next one starts without waiting for
+  background sub-agents, which would still be changing files. Making those runs
+  wait comes first.
+- `/swarm <task>` still swarms one task, on or off. It is a field on
+  `agent.Turn`; only the TUI sets it.
+
 ## Running out of turns
 
 A sub-agent stops at 50 turns (`--max-turns` when that is set). It then gets one

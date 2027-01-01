@@ -295,6 +295,10 @@ func (m *Model) statusLine() string {
 	if mode := deviatingMode(m.currentMode()); mode != "" {
 		segments = append(segments, modeSegmentStyle(m.currentMode()).Render(mode))
 	}
+	// A setting that spends tokens, and easy to forget.
+	if m.swarming() {
+		segments = append(segments, hintStyle.Render("swarm"))
+	}
 	// Something running is a fact you forget until the next start collides with
 	// it. Shown only when there is one, so it costs nothing the rest of the time.
 	if n := m.runningJobCount(); n > 0 {

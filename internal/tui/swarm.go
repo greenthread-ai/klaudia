@@ -19,13 +19,59 @@ type SwarmControl interface {
 	SetParallel(n int)
 }
 
-// swarmCommand is /swarm: no argument reports the limit, a number sets it for
-// the session, and a task — after a number or on its own — is worked by
-// several sub-agents at once.
+// swarming reports whether swarm mode is on and applies to the turn running.
+// Called from the agent's goroutine as well.
+func (m *Model) swarming() bool { return m.swarmOn.Load() && !m.swarmPaused.Load() }
+
+// pauseSwarm holds swarm mode off for a goal or plan run, and says so. A run's
+// iterations each do one step, and the next begins without waiting for
+// background sub-agents, which would still be changing files under it.
+func (m *Model) pauseSwarm() {
+	if m.swarming() {
+		m.appendLine(toolStyle.Render("  swarm mode is paused for this run."))
+	}
+	m.swarmPaused.Store(true)
+}
+
+// swarmCommand is /swarm: no argument reports the setting, on and off switch
+// swarm mode, a number sets how many run at once for the session, and a task
+// — after a number or on its own — is worked by several sub-agents at once.
 func (m *Model) swarmCommand(args []string) tea.Cmd {
 	if m.sess.Swarm == nil {
 		m.appendLine(errStyle.Render("Sub-agents are not available in this session."))
 		return nil
+	}
+	// "/swarm on the parser, …" is a task; only the bare word, or the word and
+	// a number, is the switch.
+	if len(args) > 0 && len(args) <= 2 {
+		word := strings.ToLower(args[0])
+		limit, isNumber := 0, true
+		if len(args) == 2 {
+			v, err := strconv.Atoi(args[1])
+			limit, isNumber = v, err == nil
+		}
+		switch {
+		case word == "on" && isNumber:
+			if len(args) == 2 && (limit < 1 || limit > agent.MaxParallelAgents) {
+				m.appendLine(errStyle.Render(fmt.Sprintf("/swarm on takes 1 to %d sub-agents.", agent.MaxParallelAgents)))
+				return nil
+			}
+			if limit > 0 {
+				m.sess.Swarm.SetParallel(limit)
+			}
+			m.swarmOn.Store(true)
+			line := fmt.Sprintf("Swarm mode on: work that divides is split between up to %s at once, until /swarm off. "+
+				"Each spends tokens of its own.", countOf(m.sess.Swarm.Parallel(), "sub-agent"))
+			if m.loopRemaining > 0 || m.loopWrapUp {
+				line += " It starts once this run ends."
+			}
+			m.appendLine(bannerStyle.Render(line))
+			return nil
+		case word == "off" && len(args) == 1:
+			m.swarmOn.Store(false)
+			m.appendLine(bannerStyle.Render("Swarm mode off. Sub-agents already running carry on."))
+			return nil
+		}
 	}
 	n, set := 0, false
 	if len(args) > 0 {
@@ -46,7 +92,7 @@ func (m *Model) swarmCommand(args []string) tea.Cmd {
 	}
 	limit := m.sess.Swarm.Parallel()
 	if task == "" {
-		m.appendLine(bannerStyle.Render(swarmStatus(limit, set)))
+		m.appendLine(bannerStyle.Render(swarmStatus(limit, set, m.swarmOn.Load())))
 		return nil
 	}
 	m.appendLine(bannerStyle.Render(fmt.Sprintf("Swarm: up to %s at once.", countOf(limit, "sub-agent"))))
@@ -54,15 +100,20 @@ func (m *Model) swarmCommand(args []string) tea.Cmd {
 	return m.startTurn(swarmPrompt(limit, task, worktree.Supported(m.ctx, m.sess.CWD)))
 }
 
-func swarmStatus(limit int, set bool) string {
+func swarmStatus(limit int, set, on bool) string {
 	if set {
 		return fmt.Sprintf("Up to %s will run at once for the rest of this session. Each spends tokens of its own. "+
 			"[subagents] parallel in ~/.klaudia/config.toml makes it the default.", countOf(limit, "sub-agent"))
 	}
-	return fmt.Sprintf("Up to %s run at once.\n"+
+	state := "off"
+	if on {
+		state = "on"
+	}
+	return fmt.Sprintf("Swarm mode is %s. Up to %s run at once.\n"+
+		"  /swarm on [n]       split work between them on every request, until /swarm off\n"+
 		"  /swarm <n>          change that for this session (1-%d)\n"+
 		"  /swarm [n] <task>   split a task between them: reading, or changes, each in\n"+
-		"                      a worktree of its own and merged back (needs git)", countOf(limit, "sub-agent"), agent.MaxParallelAgents)
+		"                      a worktree of its own and merged back (needs git)", state, countOf(limit, "sub-agent"), agent.MaxParallelAgents)
 }
 
 // swarmPrompt asks for the split. It leaves the count to the task: told to use

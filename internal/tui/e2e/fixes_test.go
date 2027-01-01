@@ -265,6 +265,36 @@ func TestSwarmRunsAgentsTogether(t *testing.T) {
 	}
 }
 
+// /swarm on is told to the model once, shows in the status line and is not repeated,
+// and /swarm off is told once too.
+func TestSwarmModeStaysOnUntilOff(t *testing.T) {
+	env := newEnv(t)
+	tm := env.Start(t)
+	tm.Type("/swarm on 3")
+	tm.Press(keyEnter)
+	tm.WaitText(t, "Swarm mode on", 10*time.Second)
+	count := func(want int, note string) {
+		t.Helper()
+		if n := strings.Count(env.Mock.LastRequestBody(), "# Swarm mode: "+note); n != want {
+			t.Errorf("the request has %d %q notes, want %d", n, note, want)
+		}
+	}
+	for i := 1; i <= 2; i++ {
+		env.Prompt(t, tm, "hello there")
+		tm.WaitFor(t, "a reply with swarm in the status line", 20*time.Second, func(s Snapshot) bool {
+			return len(s.MatchLines(doneLine)) == i && strings.Contains(s.Screen(), "· swarm")
+		})
+		count(1, "on")
+	}
+	tm.Type("/swarm off")
+	tm.Press(keyEnter)
+	tm.WaitText(t, "Swarm mode off", 10*time.Second)
+	env.Prompt(t, tm, "hello again")
+	tm.WaitFor(t, "the third reply", 20*time.Second, func(s Snapshot) bool { return len(s.MatchLines(doneLine)) == 3 })
+	count(1, "on")
+	count(1, "off")
+}
+
 // A project's .mcp.json used to launch its servers the moment Klaudia started
 // in a fresh clone. The first turn now puts them to the user on the
 // repository-config card; the answer is remembered, and the turn goes ahead
