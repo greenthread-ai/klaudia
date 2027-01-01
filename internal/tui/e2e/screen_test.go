@@ -413,15 +413,30 @@ func (s Snapshot) StatusLine() string {
 	return ""
 }
 
-// InputBox reports whether the bordered input box is on screen.
+// InputBox reports whether the whole input box is on screen: a top border
+// with both corners, sides on every line between, and a bottom border with
+// both corners. Corners alone were not enough — a frame caught mid-draw has
+// the top-left corner and the rest still to come.
 func (s Snapshot) InputBox() bool {
-	var top, bottom bool
-	for _, l := range s.Lines {
+	top := -1
+	for i, l := range s.Lines {
 		t := strings.TrimSpace(l)
-		top = top || strings.HasPrefix(t, "╭")
-		bottom = bottom || (top && strings.HasPrefix(t, "╰"))
+		switch {
+		case strings.HasPrefix(t, "╭"):
+			top = -1
+			if strings.HasSuffix(t, "╮") {
+				top = i
+			}
+		case top >= 0 && strings.HasPrefix(t, "╰"):
+			if strings.HasSuffix(t, "╯") {
+				return true
+			}
+			top = -1
+		case top >= 0 && !(strings.HasPrefix(t, "│") && strings.HasSuffix(t, "│")):
+			top = -1
+		}
 	}
-	return top && bottom
+	return false
 }
 
 // String renders the snapshot for a failure message.

@@ -27,12 +27,9 @@ func toolLine(name string) *regexp.Regexp {
 func TestStartup(t *testing.T) {
 	env := newEnv(t)
 	tm := env.Start(t)
-	snap := tm.WaitFor(t, "the status line naming the model", 10*time.Second, func(s Snapshot) bool {
-		return strings.Contains(s.StatusLine(), mockModel)
+	snap := tm.WaitFor(t, "the status line naming the model and the whole input box", 10*time.Second, func(s Snapshot) bool {
+		return strings.Contains(s.StatusLine(), mockModel) && s.InputBox()
 	})
-	if !snap.InputBox() {
-		t.Fatalf("no input box\n%s", snap)
-	}
 	if strings.Contains(snap.All(), "rgb:") {
 		t.Fatalf("a terminal query reply leaked onto the screen\n%s", snap)
 	}
@@ -42,14 +39,13 @@ func TestPlainPromptStreams(t *testing.T) {
 	env := newEnv(t)
 	tm := env.Start(t)
 	env.Prompt(t, tm, "hello there")
-	snap := tm.WaitFor(t, "the reply and the done line", 20*time.Second, func(s Snapshot) bool {
-		return strings.Contains(s.All(), "Hello from the mock model.") && s.HasLine(doneLine)
+	// The box is part of what is waited for: checked on the frame that first
+	// showed the done line, it could be caught half drawn under load.
+	tm.WaitFor(t, "the reply, the done line and the whole input box", 20*time.Second, func(s Snapshot) bool {
+		return strings.Contains(s.All(), "Hello from the mock model.") && s.HasLine(doneLine) && s.InputBox()
 	})
 	if got := env.Mock.Prompts(); len(got) == 0 || !strings.Contains(got[0], "hello there") {
 		t.Fatalf("mock was asked %q, want the typed prompt", got)
-	}
-	if !snap.InputBox() {
-		t.Fatalf("input box gone after the turn\n%s", snap)
 	}
 }
 
