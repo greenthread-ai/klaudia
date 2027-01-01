@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.11.2 — 2027-01-01
+
 ### Fixed
 - **A repository could run a program through Klaudia's own `git status`.** The
   check for changed files around each command skipped the guard the other
