@@ -5,6 +5,28 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **Swarm mode works in `/goal run` and `/plan run`.** With it on, a round may
+  take several independent steps, give them to background sub-agents in their
+  own worktrees, wait for them to merge, run the build and tests once, and make
+  one commit. With it off the single-step prompt is unchanged. `/swarm on`
+  during a run applies from the next round.
+- **Each round says what it cost**: how many sub-agents it used, their tokens,
+  and the main loop's, with a total at the end of the run — in the TUI and on
+  stderr in the headless `--loop`.
+
+### Fixed
+- **A goal or plan round no longer ends under its own background
+  sub-agents.** It waited for none of them, so it committed its bookkeeping and
+  the next round started while they were still changing files. A round now
+  waits for every background sub-agent it started and gives the model their
+  results first, with swarm mode on or off, in the TUI and the headless
+  `--loop` — including the first round of a plan approved with "keep going",
+  which starts before the run does. A message typed while a round waits
+  reaches the model within a quarter of a second, and the round goes on
+  waiting. Esc and `/goal stop` still stop it while it waits; the sub-agents
+  carry on and report as before.
+
 ## v0.12.0 — 2027-01-01
 
 ### Added

@@ -410,6 +410,11 @@ switch (a plan is approved on the user's branch), and the gate's source (the
 store's snapshot, not a file parse). A plan run is also complete when every
 step is, token or not — the steps are what the user approved.
 
+A plan run's turn waits for the background sub-agents it started
+(`agent.Turn.AwaitBackground`), and with swarm mode on it may take several
+independent steps at once (`goal.PlanSwarmIterationPrompt`); `docs/swarm.md`
+has both.
+
 `/plan run` over a step list nobody approved — the model kept it with
 `TodoWrite`, outside plan mode — approves it first (`plan.Store.Approve` with
 no prose, through `tui.Session.ApprovePlan`), writing the artefact, then runs

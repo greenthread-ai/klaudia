@@ -115,7 +115,6 @@ func (m *Model) startTurn(prompt string) tea.Cmd {
 		Mode: m.liveMode(),
 	}
 	if m.sess != nil && m.sess.Swarm != nil {
-		m.swarmPaused.Store(inLoop)
 		turn.Swarm = m.swarming
 	}
 	// Sub-agents the model sends to the background report back here, as a
@@ -123,6 +122,13 @@ func (m *Model) startTurn(prompt string) tea.Cmd {
 	// set: a nil *Background in the interface would be a non-nil runner.
 	if m.bg != nil {
 		turn.Background = m.bg
+		// A round of a goal or plan run does not end while sub-agents it
+		// started still change files: their results reach the model inside
+		// the round, before it commits and before the next one starts. Esc
+		// and /goal stop cancel ctx, which ends the wait. Read as the turn
+		// ends, not now: "keep going" on plan approval makes this turn the
+		// run's first round after it has started.
+		turn.AwaitBackground = m.inRun.Load
 	}
 	go func() {
 		res, err := m.run(ctx, turn)

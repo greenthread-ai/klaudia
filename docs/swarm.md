@@ -93,12 +93,89 @@ it spends tokens, and in the status line while it is on.
   told again.
 - **Plan mode** gets read-only sub-agents for the research, one plan written by
   the main agent, and the independent steps marked in it.
-- **It is paused during `/goal run` and `/plan run`**, and says so. An iteration
-  is asked for the single next step, and the next one starts without waiting for
-  background sub-agents, which would still be changing files. Making those runs
-  wait comes first.
+- **It applies to `/goal run` and `/plan run`** (below). Until a round waited
+  for its sub-agents it was paused there, because the next round would have
+  started on a tree they were still changing.
 - `/swarm <task>` still swarms one task, on or off. It is a field on
   `agent.Turn`; only the TUI sets it.
+
+## Rounds wait for their sub-agents
+
+A round of a goal or plan run — one turn of the loop — does not end while
+background sub-agents it started are still running. Their results reach the
+model inside the round, before it ticks anything, commits, or hands over to the
+next one. This holds with swarm mode off too (the model may background a
+sub-agent on its own), and in the headless `--loop` and `-p` as well as the
+TUI.
+
+It lives in the loop, not in a frontend: `agent.Turn.AwaitBackground`, a
+predicate the loop asks **when the turn is about to end**, not when it starts.
+Approving a plan with "keep going" makes the turn already running — the one
+that called `ExitPlanMode` — the run's first round; with a value fixed at the
+start, that round did not wait, and the second started under its sub-agents.
+The TUI answers from whether a run is on (`inRun`, set when a run begins and
+cleared when it ends); the headless `--loop` and `-p` always answer yes.
+
+- **The turn claims what it starts.** Whenever the predicate is set, the loop
+  wraps the turn's background runner in a `BackgroundClaim`
+  (`pkg/agent/background.go`), so "the sub-agents this round started" is known
+  exactly, not guessed from the running list — including ones started before
+  the turn became a round. Whether a finishing run goes to the claim or to the
+  owner's `onDone` is decided under the runner's lock, so neither both nor
+  neither get it. When the predicate says no at the end, the claim is released
+  and the runs report through the owner as if never held.
+- **Delivery.** A run that finishes while the round works goes in at the next
+  poll point, with the same `<background-agent>` framing a frontend uses. A
+  reply with no tool calls while some are still going does not end the turn:
+  the loop emits a notice ("waiting for 2 background sub-agents…"), waits, and
+  makes the next request with their results. At `--max-turns` they are waited
+  for and recorded, with no request left to read them.
+- **The user is heard during the wait.** Something typed while the round
+  waits goes to the model within `awaitPoll` (250 ms — `Interject` is a poll,
+  not a signal), as its own request; the round does not end, and if the reply
+  has no tool calls it goes back to waiting. Before this a correction sat
+  unread until the last sub-agent finished, which could be many minutes.
+- **The owner still hears.** `onDone` fires for a claimed run with
+  `Delivered` set, so the TUI prints it finishing and does not queue it again.
+- **Stopping.** Esc and `/goal stop` cancel the turn's context, which ends the
+  wait at once; the claim is released, and the sub-agents carry on and report
+  through the owner's route as before (`/stopjob agent_N` stops one). A user
+  halt skips the wait the same way. Stopping the loop is not stopping its
+  sub-agents: they are in worktrees, and their work merges when they finish.
+- Ordinary interactive turns answer no, and keep talking while a background
+  sub-agent works.
+
+## Swarm rounds
+
+With swarm mode on, a round takes `goal.SwarmIterationPrompt` (or
+`PlanSwarmIterationPrompt`) instead of the single-step prompt: choose up to the
+limit of independent steps — not padded, and only the first if they depend on
+each other — give each to a background general-purpose sub-agent in one reply,
+wait for all of them, resolve conflicts, run the build and tests **once**, tick
+what was verified and make **one** commit. Without worktrees the sub-agents
+only read and research, and the main agent makes the changes. Each round picks
+its prompt afresh, so `/swarm on` mid-run applies from the next round. With
+swarm mode off the single-step prompt is byte-for-byte what it was (pinned by
+`TestSingleStepPromptsGolden`). The headless `--loop` has no swarm switch and
+always takes the single-step prompt.
+
+## What a round cost
+
+Every round prints one line — sub-agents used and their tokens, then the main
+loop's — and a run of more than one round ends with the total:
+
+```
+round 3 · 4 sub-agents · 1.2M in (980k cached) · 41k out · main 220k in (150k cached) · 9k out
+run total over 5 rounds · 9 sub-agents · …
+```
+
+The count is kept in the loop: each finished sub-agent adds its `Result`
+(its own sub-agents included) to the ledger of the turn that started it, which
+becomes `agent.Result.Subagents`. Background runs get the ledger through the
+turn's runner, because their context is the runner's and not the turn's. A
+background sub-agent the turn did not wait for is not in it. The TUI and the
+headless `--loop` both format it through `goal.CostOf` and `goal.RoundCost`, so
+the two frontends cannot disagree.
 
 ## Running out of turns
 

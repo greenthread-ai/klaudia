@@ -654,9 +654,14 @@ type Model struct {
 	glamWidth int
 	// glamTables are renderers sized for individual tables (tableRenderer).
 	glamTables map[int]*glamour.TermRenderer
-	// swarmOn is swarm mode; swarmPaused holds it off during a goal or plan
-	// run. Atomic because the loop reads them while a turn runs (swarming).
-	swarmOn, swarmPaused atomic.Bool
+	// swarmOn is swarm mode. Atomic because the loop reads it while a turn
+	// runs (swarming).
+	swarmOn atomic.Bool
+	// runCost adds up what a goal or plan run's rounds cost, and inRun says a
+	// run is on — atomic, because a turn's AwaitBackground reads it from the
+	// agent's goroutine as the turn ends (loopcost.go).
+	runCost runCost
+	inRun   atomic.Bool
 	// Intro banner inputs, so it can be regenerated (recoloured) on theme change.
 	// introTagline is chosen once so it stays stable across regenerations.
 	introModel, introBranch, introTagline string
@@ -1037,8 +1042,12 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Goal loop: decide now whether another iteration follows, because
 		// that decides whether this turn gets a completion block of its own.
 		var loopPrompt string
+		m.recordRoundCost(msg.res)
 		if m.loopRemaining > 0 || m.loopWrapUp {
 			loopPrompt = m.loopNext(msg.res, msg.err)
+		}
+		if loopPrompt == "" && !m.loopWrapUp {
+			m.endRun()
 		}
 		// Results before accounting: what changed and what was verified, if
 		// anything was. A turn that only read files prints nothing here rather

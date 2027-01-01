@@ -7,6 +7,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/greenthread-ai/klaudia/internal/goal"
 	"github.com/greenthread-ai/klaudia/internal/worktree"
 	"github.com/greenthread-ai/klaudia/pkg/agent"
 )
@@ -19,18 +20,28 @@ type SwarmControl interface {
 	SetParallel(n int)
 }
 
-// swarming reports whether swarm mode is on and applies to the turn running.
-// Called from the agent's goroutine as well.
-func (m *Model) swarming() bool { return m.swarmOn.Load() && !m.swarmPaused.Load() }
+// swarming reports whether swarm mode is on. Called from the agent's
+// goroutine as well. It applies to goal and plan runs too: each round picks
+// its prompt from it (roundPrompt), and a round waits for the sub-agents it
+// started (agent.Turn.AwaitBackground), which is what held it off there
+// before.
+func (m *Model) swarming() bool { return m.swarmOn.Load() }
 
-// pauseSwarm holds swarm mode off for a goal or plan run, and says so. A run's
-// iterations each do one step, and the next begins without waiting for
-// background sub-agents, which would still be changing files under it.
-func (m *Model) pauseSwarm() {
-	if m.swarming() {
-		m.appendLine(toolStyle.Render("  swarm mode is paused for this run."))
+// roundPrompt is the prompt for an ordinary round of a goal run (specPath) or
+// a plan run: a single step, or — with swarm mode on — several independent
+// ones split between sub-agents, built and tested once and committed once.
+func (m *Model) roundPrompt(specPath string) string {
+	if m.swarming() && m.sess != nil && m.sess.Swarm != nil {
+		s := goal.Swarm{Parallel: m.sess.Swarm.Parallel(), Worktrees: worktree.Supported(m.ctx, m.sess.CWD)}
+		if m.loopPlan {
+			return goal.PlanSwarmIterationPrompt(m.plan.Path, s)
+		}
+		return goal.SwarmIterationPrompt(specPath, s)
 	}
-	m.swarmPaused.Store(true)
+	if m.loopPlan {
+		return goal.PlanIterationPrompt(m.plan.Path)
+	}
+	return goal.IterationPrompt(specPath)
 }
 
 // swarmCommand is /swarm: no argument reports the setting, on and off switch
@@ -63,7 +74,7 @@ func (m *Model) swarmCommand(args []string) tea.Cmd {
 			line := fmt.Sprintf("Swarm mode on: work that divides is split between up to %s at once, until /swarm off. "+
 				"Each spends tokens of its own.", countOf(m.sess.Swarm.Parallel(), "sub-agent"))
 			if m.loopRemaining > 0 || m.loopWrapUp {
-				line += " It starts once this run ends."
+				line += " This run's rounds use it from the next one."
 			}
 			m.appendLine(bannerStyle.Render(line))
 			return nil

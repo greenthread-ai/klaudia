@@ -64,6 +64,39 @@ func TestPlanKeepGoingStartsAPlanRun(t *testing.T) {
 	}
 }
 
+// Review finding: "keep going" turns the turn already running — the one that
+// called ExitPlanMode — into the run's first round, but that turn started as
+// an ordinary one, so it did not wait for its background sub-agents and the
+// second round could start under them. Whether a turn waits must be decided
+// when it ends, not when it starts.
+func TestKeepGoingMakesTheRunningTurnWait(t *testing.T) {
+	m := newTestModel()
+	m.resize(100, 30)
+	m.ctx = context.Background()
+	m.bg = agent.NewBackground(context.Background(), nil)
+	got := make(chan agent.Turn, 1)
+	release := make(chan struct{})
+	m.run = func(_ context.Context, turn agent.Turn) (agent.Result, error) {
+		got <- turn
+		<-release
+		return agent.Result{}, nil
+	}
+	defer close(release)
+	m.startTurn("plan this")
+	turn := <-got
+	if awaits(turn) {
+		t.Fatal("an ordinary turn waits for its sub-agents")
+	}
+	m.planReply = make(chan bool, 1)
+	m.approvePlan(true)
+	if !awaits(turn) {
+		t.Error("the turn that became the plan run's first round does not wait for its sub-agents")
+	}
+}
+
+// awaits reports whether the turn, were it ending now, would wait.
+func awaits(turn agent.Turn) bool { return turn.AwaitBackground != nil && turn.AwaitBackground() }
+
 // "Keep planning" sends the user's reasons; the old "n" could only refuse.
 func TestPlanKeepPlanningSendsFeedback(t *testing.T) {
 	m, reply := awaitPlan(t)

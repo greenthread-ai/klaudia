@@ -17,6 +17,8 @@ import (
 // message the user typed would. Mid-turn that is the steering queue, which the
 // loop reads after each tool batch; idle, it starts a turn of its own, so a
 // result is acted on rather than left waiting for the user to say something.
+// A goal or plan round is the exception: it waits for the sub-agents it
+// started, and their results reach the model inside the round (Delivered).
 
 // bgDoneMsg reports a finished background task.
 type bgDoneMsg struct{ task agent.BackgroundTask }
@@ -33,6 +35,12 @@ func (m *Model) onBackgroundDone(t agent.BackgroundTask) tea.Cmd {
 	m.appendLine(style.Render(fmt.Sprintf("  %s background %s (%s) %s after %s", mark, t.ID, t.Label, status,
 		elapsed(t.Ended.Sub(t.Started).Truncate(time.Second)))))
 	notice := t.Notice()
+	// A goal or plan round holds its own sub-agents (agent.Turn's
+	// AwaitBackground) and has already given the model this result; queuing
+	// it as well would deliver it twice, or start a turn after the round.
+	if t.Delivered {
+		return nil
+	}
 	if m.state == stateIdle {
 		m.setState(stateRunning)
 		return m.startTurn(notice)

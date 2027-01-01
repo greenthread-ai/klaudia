@@ -151,6 +151,20 @@ type agentWiring struct {
 	agentTool tools.Tool
 }
 
+// headlessBackground is the background sub-agent runner for the runs with no
+// TUI (-p and --loop). Their turns set AwaitBackground, so a run the turn
+// claimed has already reached the model (Delivered) and is not repeated; only
+// one the turn let go of — a cancelled wait — joins inbox, the job inbox each
+// turn polls through Turn.Interject.
+func headlessBackground(ctx context.Context, inbox *agent.Inbox) *agent.Background {
+	return agent.NewBackground(ctx, func(t agent.BackgroundTask) {
+		if t.Delivered {
+			return
+		}
+		inbox.Add(t.Notice())
+	})
+}
+
 // withAgentTool returns a registry that is the base tools plus the Agent tool,
 // wired to a sub-agent spawner that draws from the base tools.
 func withAgentTool(base *tools.Registry, provider api.Provider, model anthropic.Model, perm permission.Context, approver agent.Approver, maxTurns int, deferred map[string]bool, workingDir string, host *hostgate.HostGate, worktrees bool) (*agentWiring, error) {
@@ -2138,6 +2152,7 @@ func run(cmd *cobra.Command, opts *options) error {
 			mode:       mode,
 			iterations: opts.maxIterations,
 			render:     r,
+			background: headlessBackground(ctx, jobInbox),
 		})
 	}
 
@@ -2176,25 +2191,20 @@ func run(cmd *cobra.Command, opts *options) error {
 			partial = newPartialEmitter(out, sessionID, &writeMu).emit
 		}
 	}
-	// Background sub-agents in a one-shot run: their results join the job
-	// inbox, so they reach the model mid-run, and the run does not end while
-	// one is still working (see the follow-up loop after Run). Without this a
-	// headless run kept every sub-agent in the foreground.
-	bgDone := make(chan struct{}, 1)
-	headlessBG := agent.NewBackground(ctx, func(t agent.BackgroundTask) {
-		jobInbox.Add(t.Notice())
-		select {
-		case bgDone <- struct{}{}:
-		default:
-		}
-	})
+	// Background sub-agents in a one-shot run: the turn claims what it starts
+	// (AwaitBackground), so a result reaches the model at the next poll point
+	// and the run does not end while one is still working — the same
+	// mechanism the goal loop's rounds use. Without a runner a headless run
+	// kept every sub-agent in the foreground.
+	headlessBG := headlessBackground(ctx, jobInbox)
 	headlessOpts := baseOptions(agent.Turn{
-		Prompt:     opts.prompt,
-		History:    initialMessages,
-		Emit:       emit,
-		Approver:   approver,
-		Interject:  jobInbox.Interject,
-		Background: headlessBG,
+		Prompt:          opts.prompt,
+		History:         initialMessages,
+		Emit:            emit,
+		Approver:        approver,
+		Interject:       jobInbox.Interject,
+		Background:      headlessBG,
+		AwaitBackground: func() bool { return true }, // -p ends once, after its sub-agents
 	}, turnSettings{
 		Model:           model,
 		Permission:      permCtx,
@@ -2212,38 +2222,6 @@ func run(cmd *cobra.Command, opts *options) error {
 	headlessOpts.PartialMessages = partial
 	headlessOpts.DeferredTools = currentDeferred()
 	res, err := loop.Run(ctx, headlessOpts, emit)
-	// The model may finish its turn while background agents it started are
-	// still working: wait for them, and give their results (and anything
-	// else queued meanwhile) to the model as a turn of its own, until nothing
-	// is outstanding. The result reports the final answer and the totals.
-	// Only when the run used background agents: an ordinary -p run is not
-	// extended because a job happened to exit near its end.
-	for err == nil && len(headlessBG.List()) > 0 {
-		if headlessBG.Running() > 0 {
-			select {
-			case <-bgDone:
-			case <-ctx.Done():
-				err = ctx.Err()
-				continue
-			}
-		}
-		in := jobInbox.Interject()
-		if in.Empty() {
-			if headlessBG.Running() == 0 {
-				break
-			}
-			continue
-		}
-		prev := res
-		headlessOpts.Prompt, headlessOpts.InitialMessages = in.Text, res.Messages
-		res, err = loop.Run(ctx, headlessOpts, emit)
-		res.NumTurns += prev.NumTurns
-		res.InputTokens += prev.InputTokens
-		res.OutputTokens += prev.OutputTokens
-		res.CacheReadInputTokens += prev.CacheReadInputTokens
-		res.CacheCreationInputTokens += prev.CacheCreationInputTokens
-	}
-
 	out := ResultMessage{
 		Type:          "result",
 		Subtype:       "success",

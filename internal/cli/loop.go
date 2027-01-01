@@ -34,6 +34,12 @@ type loopRun struct {
 	mode       permission.Mode
 	iterations int
 	render     *Renderer
+	// background runs the sub-agents a round starts with run_in_background.
+	// Every round claims what it starts (Turn.AwaitBackground), so a round
+	// does not end while one is still working; root.go passes the runner the
+	// -p path uses (headlessBackground). Nil gets one with no onDone, which
+	// only loses a result a cancelled round abandoned.
+	background *agent.Background
 }
 
 // goalRetryBackoff is how long the goal loop waits before each retry of an
@@ -107,24 +113,41 @@ func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 		notices(ev)
 		_ = p.render.Event(ev)
 	}
-	// Each turn starts fresh (no History): it re-reads the spec and git state,
-	// per the Ralph principle (bounded context over long runs).
-	runTurn := func(prompt string) (agent.Result, error) {
-		return p.run(ctx, agent.Turn{
-			Prompt:    prompt,
-			Emit:      emit,
-			Approver:  p.approver,
-			Interject: p.interject,
-		})
+	bg := p.background
+	if bg == nil {
+		bg = agent.NewBackground(ctx, nil)
 	}
+	// What the run has cost so far, and what the current round has: every
+	// attempt counts, a failed or retried one included, since its tokens were
+	// spent all the same.
+	var total, round goal.Cost
+	// Each turn starts fresh (no History): it re-reads the spec and git state,
+	// per the Ralph principle (bounded context over long runs). The turn waits
+	// for the background sub-agents it starts, so a round's result includes
+	// theirs and the next round never races a sub-agent still editing files.
+	runTurn := func(prompt string) (agent.Result, error) {
+		res, err := p.run(ctx, goalTurn(prompt, emit, p, bg))
+		c := goal.CostOf(res)
+		round, total = round.Add(c), total.Add(c)
+		return res, err
+	}
+	rounds := 0
+	// The run's total, on every way out once a round has run.
+	defer func() {
+		if rounds > 0 {
+			fmt.Fprintln(errOut, goal.RunCost(rounds, total))
+		}
+	}()
 
 	lastCommit := gitCommit(p.cwd)
 	stalls := 0
 	for i := 1; i <= iters; i++ {
 		fmt.Fprintf(errOut, "↻ iteration %d/%d\n", i, iters)
+		round, rounds = goal.Cost{}, i
 		res, err := retryTransient(ctx, errOut, fmt.Sprintf("iteration %d", i), func() (agent.Result, error) {
 			return runTurn(goal.IterationPrompt(specPath))
 		})
+		fmt.Fprintln(errOut, goal.RoundCost(i, round))
 		if err != nil {
 			return err
 		}
@@ -144,6 +167,8 @@ func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 
 	// Stopped without completing (cap or stall): one wrap-up turn records an
 	// end-of-run summary in the spec so the next run (or a person) can resume.
+	// Its spend goes into the run's total but it is not a round: it gets no
+	// line of its own and does not raise the round count.
 	fmt.Fprintf(errOut, "summarising progress to %s…\n", specPath)
 	if _, err := retryTransient(ctx, errOut, "the summary", func() (agent.Result, error) {
 		return runTurn(goal.WrapUpPrompt(specPath))
@@ -153,6 +178,24 @@ func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 	fmt.Fprintf(errOut, "stopped; goal not yet complete. Progress recorded in %s — re-run to resume.\n", specPath)
 	mergeHint()
 	return nil
+}
+
+// goalTurn is the agent.Turn for one goal-loop round (or the wrap-up): fresh
+// context, the run's approver and job inbox, and the background runner with
+// AwaitBackground, so the round does not end while a sub-agent it started is
+// still running. Ctx cancellation still ends the wait (pkg/agent).
+func goalTurn(prompt string, emit func(agent.Event), p loopRun, bg *agent.Background) agent.Turn {
+	t := agent.Turn{
+		Prompt:          prompt,
+		Emit:            emit,
+		Approver:        p.approver,
+		Interject:       p.interject,
+		AwaitBackground: func() bool { return true }, // every turn here is a round
+	}
+	if bg != nil { // never a typed nil in the interface
+		t.Background = bg
+	}
+	return t
 }
 
 // gitRun runs a git command in dir and returns its combined output.

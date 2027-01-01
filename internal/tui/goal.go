@@ -103,7 +103,7 @@ func (m *Model) startGoalLoop(args []string) (tea.Model, tea.Cmd) {
 	m.loopStubFixing, m.loopVerifying = false, false
 	m.appendLine(bannerStyle.Render(fmt.Sprintf("Goal loop: up to %d iterations against %s. Esc or /goal stop to halt.", n, specPath)))
 
-	m.pauseSwarm()
+	m.beginRun()
 	prompt := m.prepareFirstLoopTurn(specPath, n)
 	m.setState(stateRunning)
 	return m, m.startTurn(prompt)
@@ -123,7 +123,7 @@ func (m *Model) prepareFirstLoopTurn(specPath string, n int) string {
 		return goal.StubFixPrompt(specPath, missing)
 	}
 	m.appendLine(toolStyle.Render(fmt.Sprintf("  ↻ iteration 1/%d", n)))
-	return goal.IterationPrompt(specPath)
+	return m.roundPrompt(specPath)
 }
 
 // loopIsStall reports whether a finished iteration looks like an undetected
@@ -245,10 +245,7 @@ func (m *Model) continueIteration() string {
 	if m.loopRemaining > 0 {
 		next := m.loopTotal - m.loopRemaining + 1
 		m.appendLine(toolStyle.Render(fmt.Sprintf("  ↻ %s %d/%d", m.loopUnit(), next, m.loopTotal)))
-		if m.loopPlan {
-			return goal.PlanIterationPrompt(m.plan.Path)
-		}
-		return goal.IterationPrompt(m.loopSpecPath)
+		return m.roundPrompt(m.loopSpecPath)
 	}
 	m.loopWrapUp = true
 	if m.loopPlan {
@@ -278,7 +275,7 @@ func (m *Model) startPlanRun(n int, fromApproval bool) {
 	m.loopTotal, m.loopRemaining, m.loopSpecPath = n, n, ""
 	m.loopStubFixing, m.loopVerifying, m.loopWrapUp = false, false, false
 	m.loopSpanOpen = fromApproval
-	m.pauseSwarm()
+	m.beginRun()
 }
 
 // runPlan is /plan run [N]: resume the approved plan when it has steps left.
@@ -320,7 +317,7 @@ func (m *Model) runPlan(args []string) (tea.Model, tea.Cmd) {
 	m.appendLine(bannerStyle.Render(fmt.Sprintf("Plan run: %s left, up to %s. Esc or /plan stop to halt.", countOf(m.plan.Remaining(), "step"), countOf(n, "turn"))))
 	m.appendLine(toolStyle.Render(fmt.Sprintf("  ↻ turn 1/%d", n)))
 	m.setState(stateRunning)
-	return m, m.startTurn(goal.PlanIterationPrompt(m.plan.Path))
+	return m, m.startTurn(m.roundPrompt(""))
 }
 
 // stopLoop is /goal stop and /plan stop: either kind of run.
@@ -330,8 +327,11 @@ func (m *Model) stopLoop() {
 		m.loopRemaining, m.loopWrapUp, m.loopStubFixing, m.loopVerifying = 0, false, false, false
 		m.loopPlan = false
 		if m.turnCancel != nil {
+			// Its doneMsg still comes, and counts the round it cut short.
 			m.turnCancel()
 			m.turnCancel = nil
+		} else {
+			m.endRun()
 		}
 		m.appendLine(toolStyle.Render("  ⊘ " + noun + " stopped."))
 		return
