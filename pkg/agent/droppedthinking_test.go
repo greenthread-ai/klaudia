@@ -121,3 +121,45 @@ func (r *dropRecorder) RecordThinkingDropped(note string, sigs []string) error {
 	r.sigs = append(r.sigs, sigs)
 	return nil
 }
+
+// A resume of a session whose release recorded no prefix words the one
+// notice with why it is expected, not as an unexplained difference.
+func TestDroppedThinkingNoticeForAnUnrecordedSession(t *testing.T) {
+	notice := func(prefix *Prefix) string {
+		t.Helper()
+		history := []anthropic.BetaMessageParam{
+			anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("start")),
+			{Role: anthropic.BetaMessageParamRoleAssistant, Content: []anthropic.BetaContentBlockParamUnion{
+				anthropic.NewBetaThinkingBlock("stale", "reasoning"), anthropic.NewBetaTextBlock("earlier answer"),
+			}},
+		}
+		var end anthropic.BetaMessage
+		_ = json.Unmarshal([]byte(`{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}`), &end)
+		var notices []string
+		_, err := New(&droppingProvider{turns: []anthropic.BetaMessage{end}}, tool.NewRegistry()).Run(context.Background(), Options{
+			Prompt:          "continue",
+			InitialMessages: history,
+			Prefix:          prefix,
+			Permission:      permission.Context{Mode: permission.StaticMode(permission.ModeAutonomous)},
+		}, func(e Event) {
+			if e.Type == EventNotice && strings.Contains(e.Content, "thinking") {
+				notices = append(notices, e.Content)
+			}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(notices) != 1 {
+			t.Fatalf("notices = %q, want one", notices)
+		}
+		return notices[0]
+	}
+	if got, want := notice(&Prefix{}), "1 earlier thinking block(s) dropped: this history is not exactly what an earlier Klaudia process sent (first at messages.1.content.0). The messages and results are all still there; only the reasoning behind them is lost"; got != want {
+		t.Errorf("recorded session:\n got %q\nwant %q", got, want)
+	}
+	p := &Prefix{}
+	p.RestoreUnrecorded("old release")
+	if got, want := notice(p), "1 earlier thinking block(s) dropped: old release (first at messages.1.content.0). The messages and results are all still there; only the reasoning behind them is lost"; got != want {
+		t.Errorf("unrecorded session:\n got %q\nwant %q", got, want)
+	}
+}

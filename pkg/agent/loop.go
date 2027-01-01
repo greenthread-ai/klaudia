@@ -653,7 +653,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		for _, b := range prefix.system {
 			request.system += b.Text
 		}
-		previous := opts.Prefix.sent(request)
+		previous, unrecorded := opts.Prefix.sent(request)
 		var dropNote string
 		// The step check's reply streams to no one: the user has read the
 		// turn's answer, and this is not a second one.
@@ -663,7 +663,7 @@ func (l *Loop) run(ctx context.Context, opts Options, emit Emitter) (Result, err
 		}
 		assistant, finalText, err := l.streamTurn(ctx, params, reqEmit, partial, func(ts []api.InputTransformation) {
 			dropped = ts
-			dropNote = droppedThinkingNote(ts, whyDropped(previous, request))
+			dropNote = droppedThinkingNote(ts, whyDropped(previous, request, unrecorded))
 			if dropNote != "" && emit != nil {
 				emit(Event{Type: EventNotice, Content: dropNote})
 			}

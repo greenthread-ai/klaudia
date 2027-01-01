@@ -51,7 +51,14 @@ What Klaudia does about it (PR #63):
   that block (`WithoutThinkingSigned`), and the next request reports nothing.
   Each drop is a notice and a `thinking_dropped` line in the transcript, and
   says what changed since the last request (`whyDropped` in
-  `pkg/agent/prefix.go`).
+  `pkg/agent/prefix.go`). On a process's first request there is no last
+  request, and the notice says the history "is not exactly what an earlier
+  Klaudia process sent" — except when the transcript has messages and no
+  `request_prefix` line, which means it was last run by a Klaudia before
+  v0.11.1. That version did not record its tools, so one drop is expected, and
+  the notice says so (`Prefix.RestoreUnrecorded`, set by `recordedPrefix` in
+  `internal/cli`; the wording lives there, not in `pkg/`). The first send
+  records a `request_prefix`, so it is said once.
 - **The system prompt and tools are kept** (`agent.Prefix`). The first request
   of a conversation fixes both, and every later one sends the same. What has
   changed since goes to the model as a note in the next message: the prompt's

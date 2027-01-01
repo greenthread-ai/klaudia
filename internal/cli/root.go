@@ -111,11 +111,23 @@ func recordedPrefix(path, model string) *agent.Prefix {
 	}
 	if len(updates) > 0 {
 		p.Restore(updates)
-	} else if stored, ok, err := session.SystemPrompt(path); err == nil && ok {
+		return p
+	}
+	if stored, ok, err := session.SystemPrompt(path); err == nil && ok {
 		p.RestoreSystem(stored + prompt.ModelLine(model))
+	}
+	// A conversation with no prefix line was last run before v0.11.1: the API
+	// drops its thinking once, and the notice says that is expected.
+	if entries, err := session.Read(path); err == nil && len(entries) > 0 {
+		p.RestoreUnrecorded(unrecordedPrefixWhy)
 	}
 	return p
 }
+
+// unrecordedPrefixWhy words the dropped-thinking notice after resuming a
+// session whose transcript has no request_prefix line (first written by
+// v0.11.1), as it reads inside "N earlier thinking block(s) dropped: …".
+const unrecordedPrefixWhy = "this session was last run by a Klaudia before v0.11.1, which did not record its tools, so this is expected once after resuming it"
 
 // withoutRecordedDrops removes from a history rebuilt from the transcript at
 // path the thinking blocks the live loop had removed (session.DroppedThinking

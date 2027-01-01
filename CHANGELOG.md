@@ -13,6 +13,10 @@ port mirrors (see `internal/version`).
   (seen on v0.13.0: two files changed, both reported applied, one lost). The
   parent's untracked files were also seeded into the wrong place in the
   checkout. Both now happen at the top of the working tree.
+- **The "earlier thinking block(s) dropped" notice after resuming a session
+  last run by a Klaudia before v0.11.1 says it is expected once** — that
+  version did not record its tools — instead of reading like a fault. Other
+  cases keep the present wording.
 
 ## v0.13.0 — 2027-01-01
 

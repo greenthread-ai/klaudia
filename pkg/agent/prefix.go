@@ -40,6 +40,9 @@ type Prefix struct {
 	convs  map[string]*prefixState
 	legacy string
 	last   *sentRequest
+	// unrecorded is RestoreUnrecorded's why, for the first request's
+	// whyDropped; sent hands it out once.
+	unrecorded string
 }
 
 // prefixState is one conversation's kept prefix.
@@ -159,6 +162,18 @@ func (p *Prefix) RestoreSystem(system string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.legacy = system
+}
+
+// RestoreUnrecorded says why the transcript being resumed records no prefix
+// for its conversation: it was last run by a release that did not record one.
+// The API then drops the earlier thinking once, on the first request, and why
+// words that notice (whyDropped) instead of the generic "not what an earlier
+// process sent". It is used once and applies to nothing after; call it
+// alongside RestoreSystem, or alone when the transcript holds neither.
+func (p *Prefix) RestoreUnrecorded(why string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.unrecorded = why
 }
 
 // Unsaved marks everything restored as not yet written, for a fork: it goes on
@@ -293,11 +308,13 @@ func (p *Prefix) request(messages []anthropic.BetaMessageParam, system string, t
 }
 
 // sent keeps the request that went out, for whyDropped to compare the next to.
-func (p *Prefix) sent(r sentRequest) (previous *sentRequest) {
+// unrecorded is RestoreUnrecorded's why, handed out once.
+func (p *Prefix) sent(r sentRequest) (previous *sentRequest, unrecorded string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	previous, p.last = p.last, &r
-	return previous
+	unrecorded, p.unrecorded = p.unrecorded, ""
+	return previous, unrecorded
 }
 
 func (st *prefixState) pin(t anthropic.BetaToolUnionParam) {
@@ -517,9 +534,13 @@ func isPrefixNote(text string) bool {
 
 // whyDropped names what changed between two requests of one process that could
 // make the API reject earlier thinking, or "" when nothing here did. previous
-// is nil on a process's first request.
-func whyDropped(previous *sentRequest, now sentRequest) string {
+// is nil on a process's first request; unrecorded, if set, is why that is
+// expected (RestoreUnrecorded).
+func whyDropped(previous *sentRequest, now sentRequest, unrecorded string) string {
 	if previous == nil {
+		if unrecorded != "" {
+			return unrecorded
+		}
 		return "this history is not exactly what an earlier Klaudia process sent"
 	}
 	if previous.system != now.system {

@@ -251,11 +251,35 @@ func TestPrefixFromAnOlderTranscript(t *testing.T) {
 	r.say("one")
 	r.prefix = &Prefix{}
 	r.prefix.RestoreSystem("v1")
+	r.prefix.RestoreUnrecorded("old release")
 	r.opts.System = "v2"
 	if got := r.say("two"); !strings.Contains(got, "was v1, now v2") || strings.Contains(got, toolNoteHeader) {
 		t.Errorf("got %s", got)
 	}
 	r.appendOnly()
+	// notes() clearing legacy left it, and the run's one send used it up.
+	if r.prefix.unrecorded != "" {
+		t.Errorf("unrecorded = %q after the first send", r.prefix.unrecorded)
+	}
+}
+
+// RestoreUnrecorded outlives notes(), which consumes RestoreSystem's prompt,
+// and is handed out by the first send alone.
+func TestPrefixUnrecordedIsUsedOnce(t *testing.T) {
+	p := &Prefix{}
+	p.RestoreSystem("v1")
+	p.RestoreUnrecorded("old release")
+	history := []anthropic.BetaMessageParam{anthropic.NewBetaUserMessage(anthropic.NewBetaTextBlock("hi"))}
+	p.notes(history, "v1", nil, describeForTest)
+	if p.legacy != "" {
+		t.Fatalf("notes() kept legacy %q", p.legacy)
+	}
+	if prev, why := p.sent(sentRequest{system: "v1"}); prev != nil || why != "old release" {
+		t.Errorf("first send: previous %v, why %q", prev, why)
+	}
+	if _, why := p.sent(sentRequest{system: "v1"}); why != "" {
+		t.Errorf("second send: why %q, want none", why)
+	}
 }
 
 // An embedder that does not word changes keeps the old behaviour.
@@ -306,11 +330,19 @@ func TestWhyDropped(t *testing.T) {
 		{"message", &base, sentRequest{system: "s", tools: base.tools, messages: []anthropic.BetaMessageParam{msg("1"), msg("x")}}, "message 1 of 2"},
 		{"cut", &base, sentRequest{system: "s", tools: base.tools, messages: base.messages[:1]}, "cut from 2"},
 	} {
-		if got := whyDropped(c.prev, c.now); !strings.Contains(got, c.want) {
+		if got := whyDropped(c.prev, c.now, ""); !strings.Contains(got, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
 	}
-	if got := whyDropped(&base, base); got != "" {
+	if got := whyDropped(&base, base, ""); got != "" {
 		t.Errorf("nothing changed: got %q", got)
+	}
+	// A resume of a session whose release recorded no prefix says so.
+	if got := whyDropped(nil, base, "old release"); got != "old release" {
+		t.Errorf("first request of an unrecorded session: got %q", got)
+	}
+	// It words the first request only: a later one is compared as ever.
+	if got := whyDropped(&base, base, "old release"); got != "" {
+		t.Errorf("later request: got %q", got)
 	}
 }
