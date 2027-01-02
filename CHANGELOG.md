@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.17.0 — 2027-01-02
+
 ### Added
 - **Sub-agents can start with your build folders.** Worktrees leave out
   git-ignored files, so each sub-agent had to install or build from nothing.
