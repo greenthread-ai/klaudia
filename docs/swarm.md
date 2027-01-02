@@ -38,6 +38,14 @@ result says its changes were made in place, and the `Agent` description and the
 `/swarm` prompt say so beforehand. Reading still runs side by side. Setting
 `[subagents] worktree = false` is a choice to share, and is left alone.
 
+**A worktree does not isolate `git stash`.** The list is one ref for the whole
+repository. **Measured** (2027-01-02): in a swarm, one fixer popped another's
+stash and had to put it back. Both were in worktrees the lead had made by hand,
+so the rule goes by who is calling: a sub-agent's Bash refuses any stash
+command that changes the list or reads "the latest" from it
+(`trust.UsesSharedStash`) and names the alternatives. A stash inside a script
+it runs is not seen. The main agent may still stash.
+
 In bypass mode the read-only types are not held to it, but they still run
 together: the type decides, and their prompts still tell them not to write.
 

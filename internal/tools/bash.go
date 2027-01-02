@@ -11,6 +11,7 @@ import (
 
 	"github.com/greenthread-ai/klaudia/internal/native/bashparser"
 	"github.com/greenthread-ai/klaudia/internal/sandbox"
+	"github.com/greenthread-ai/klaudia/internal/trust"
 	"github.com/greenthread-ai/klaudia/pkg/permission"
 	"github.com/greenthread-ai/klaudia/pkg/schema"
 	"github.com/greenthread-ai/klaudia/pkg/tool"
@@ -153,6 +154,14 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 		return []Result{{Content: reason, IsError: true}}, nil
 	}
 
+	// Git's stash list is shared by every worktree of a repository, so a
+	// sub-agent's own checkout does not keep its stash its own. Seen in a real
+	// swarm: one fixer popped another's, in worktrees the lead had made itself,
+	// which is why this asks who is calling and not where.
+	if tctx.SubAgent && trust.UsesSharedStash(in.Command) {
+		return []Result{{Content: sharedStashReason, IsError: true}}, nil
+	}
+
 	// A service the model backgrounds with `&` itself skips the whole job
 	// system: no name, no managed log, no crash detection, no restart. Observed
 	// in the agent-loop torture test — the model shell-backgrounded a dev
@@ -236,6 +245,17 @@ func (b *Bash) Execute(ctx context.Context, tctx Context, raw json.RawMessage) (
 	}
 	return []Result{r}, nil
 }
+
+// sharedStashReason answers a sub-agent's git stash with what to do instead.
+const sharedStashReason = "Not run: git keeps one stash list for the whole repository, shared by all its worktrees, " +
+	"so a stash made here can be popped by another agent, and a pop here can take theirs.\n\n" +
+	"Instead:\n" +
+	"- To see a file as it was: `git show HEAD:<path>`.\n" +
+	"- To build or test without your changes: `git worktree add --detach <new temp dir> HEAD`, run it there, " +
+	"then `git worktree remove <that dir>`.\n" +
+	"- To set your changes to tracked files aside: `git diff --binary HEAD > <patch file outside the repository>`, " +
+	"then `git apply -R <patch file>`; `git apply <patch file>` brings them back.\n\n" +
+	"`git stash list` and `git stash show` still work."
 
 // timeoutNote states the limit a command hit and the two ways past it.
 // (From PR #92.)

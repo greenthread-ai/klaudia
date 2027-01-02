@@ -1840,6 +1840,7 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 	results, err := tool.Execute(ctx, tools.Context{
 		WorkingDir:    opts.WorkingDir,
 		WorkspaceRoot: opts.WorkspaceRoot,
+		SubAgent:      opts.SubAgent,
 		Ask:           opts.Asker,
 		Plan:          opts.Planner,
 		Plans:         opts.Plan,

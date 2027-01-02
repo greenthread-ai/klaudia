@@ -10,6 +10,13 @@ port mirrors (see `internal/version`).
   Klaudia is busy, when `Ctrl+C` would interrupt instead. `/help` now lists it,
   and `Ctrl+W` for deleting a word, which already worked but was not mentioned.
 
+### Fixed
+- **Sub-agents no longer take each other's `git stash`.** Git keeps one stash
+  list for all of a repository's worktrees, so in a swarm one sub-agent could
+  pop another's changes. A sub-agent's stash commands are now refused, with
+  ways to do the same job safely. `git stash list` and `show` still work, and
+  the main agent is not affected.
+
 ## v0.14.2 — 2027-01-01
 
 ### Changed

@@ -92,6 +92,10 @@ type Context struct {
 	// place but can still reach the rest. A sandbox adds it to its write
 	// roots.
 	WorkspaceRoot string
+	// SubAgent is true when a sub-agent made the call (agent.Options.SubAgent).
+	// Others may be working in the same repository at the same time, so a tool
+	// can refuse what would reach into their work.
+	SubAgent bool
 	// Ask, if non-nil, lets interactive tools (AskUserQuestion) prompt the user.
 	Ask Asker
 	// Plan, if non-nil, handles ExitPlanMode approval.

@@ -31,6 +31,7 @@ type relWriteTool struct {
 	body  string
 	dirs  []string // the working directories it was actually handed
 	roots []string // the workspace roots it was handed with them
+	subs  []bool   // and whether it was told a sub-agent is calling
 }
 
 func (relWriteTool) Name() string                                { return "Write" }
@@ -48,6 +49,7 @@ func (relWriteTool) CheckPermissions(permission.Context, permission.PermissionRe
 func (w *relWriteTool) Execute(_ context.Context, tctx tools.Context, _ json.RawMessage) ([]tools.Result, error) {
 	w.dirs = append(w.dirs, tctx.WorkingDir)
 	w.roots = append(w.roots, tctx.WorkspaceRoot)
+	w.subs = append(w.subs, tctx.SubAgent)
 	path := filepath.Join(tctx.WorkingDir, w.rel)
 	if err := os.WriteFile(path, []byte(w.body), 0o644); err != nil {
 		return nil, err
@@ -131,6 +133,9 @@ func TestWritingSubAgentWorksInItsOwnCheckoutAndTheWorkComesBack(t *testing.T) {
 	}
 	if w.dirs[0] == root {
 		t.Fatal("the child wrote straight into the user's tree; nothing was isolated")
+	}
+	if !w.subs[0] {
+		t.Error("the tool was not told a sub-agent is calling (Bash refuses git stash on it)")
 	}
 	if _, err := os.Stat(w.dirs[0]); err == nil {
 		t.Errorf("the checkout at %s outlived the sub-agent", w.dirs[0])
