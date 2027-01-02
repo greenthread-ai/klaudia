@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.16.0 — 2027-01-02
+
 ### Added
 - **`--swarm` splits work between sub-agents without the TUI.** It does what
   `/swarm on` does, for `-p`, `--loop` and stream-json runs; `--swarm=8` also
