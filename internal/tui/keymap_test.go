@@ -45,7 +45,7 @@ func TestHelpDocumentsEveryBinding(t *testing.T) {
 
 	// The editing chords the textarea owns are documented from its keymap, not
 	// restated, so the help cannot claim one the widget does not bind.
-	for _, b := range []key.Binding{m.input.KeyMap.DeleteBeforeCursor, m.input.KeyMap.DeleteAfterCursor} {
+	for _, b := range []key.Binding{m.input.KeyMap.DeleteWordBackward, m.input.KeyMap.DeleteBeforeCursor, m.input.KeyMap.DeleteAfterCursor} {
 		if !strings.Contains(help, chordCase(b.Help().Key)) {
 			t.Errorf("textarea binding %q is missing from /help:\n%s", b.Help().Key, help)
 		}

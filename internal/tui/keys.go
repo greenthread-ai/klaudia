@@ -97,8 +97,8 @@ func (m *Model) onPaste(text string) (tea.Model, tea.Cmd) {
 }
 
 // onInputKey handles the keys that belong to the text box itself rather than to
-// the state that happens to be showing it: Tab completion, and the @-menu's
-// arrows and Esc. It reports whether the key was consumed.
+// the state that happens to be showing it: Tab completion, clearing the
+// draft, and the @-menu's arrows and Esc. It reports whether the key was consumed.
 //
 // Keyed off editableInput and called above every per-state block, because the
 // box is the same box in each state that has one. Gating these on stateIdle is
@@ -121,6 +121,11 @@ func (m *Model) onInputKey(msg tea.KeyPressMsg) bool {
 		default:
 			m.completeAtPath()
 		}
+		return true
+	}
+	if key.Matches(msg, m.keymap().Discard) {
+		m.input.Reset()
+		m.syncInputHeight()
 		return true
 	}
 	// The menu owns Up/Down while it is open — it is on screen and it is what

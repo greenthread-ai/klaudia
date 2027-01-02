@@ -109,6 +109,13 @@ func newPromptInput() textarea.Model {
 	in.MinHeight = 1
 	in.DynamicHeight = true
 	in.KeyMap.InsertNewline = newKeymap(false).Newline
+	// Only the help text changes here, not the keys. The widget also binds
+	// Alt+Backspace and names that one, which a Mac terminal sends only when
+	// Option acts as Meta; Ctrl+W always works. The other two share a
+	// description so that they share a row of /help.
+	in.KeyMap.DeleteWordBackward.SetHelp("ctrl+w", "delete the word before the cursor")
+	in.KeyMap.DeleteBeforeCursor.SetHelp("ctrl+u", "delete to the start / end of the line")
+	in.KeyMap.DeleteAfterCursor.SetHelp("ctrl+k", "delete to the start / end of the line")
 	// Marker on the first line only: repeating it down a wrapped paste would
 	// read as several prompts rather than one.
 	in.SetPromptFunc(promptGutter, func(p textarea.PromptInfo) string {

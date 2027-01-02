@@ -30,6 +30,7 @@ type keymap struct {
 	Next      key.Binding
 	Search    key.Binding
 	Edit      key.Binding
+	Discard   key.Binding
 	Dismiss   key.Binding
 	Interrupt key.Binding
 	// Suspend and Clear are the terminal's own chords, which raw mode delivers
@@ -61,23 +62,29 @@ func newKeymap(enterInserts bool) keymap {
 	}
 	// Prev and Next share a description on purpose: keyHelp merges bindings
 	// that mean the same thing into one row, so this renders as "↑ / ↓".
-	const history = "Previous prompts (queued message first), or move in the @ menu"
+	// Suspend and Clear share one to save a row.
+	const history = "Earlier prompts (queued message first), or move in the @ menu"
+	const terminal = "Suspend to the shell (fg to come back) / clear the screen"
 	return keymap{
-		Submit:    submit,
-		Newline:   newline,
-		Complete:  key.NewBinding(key.WithKeys("tab"), key.WithHelp("Tab", "Complete a /command, its argument, or an @<path>")),
-		Prev:      key.NewBinding(key.WithKeys("up"), key.WithHelp("↑", history)),
-		Next:      key.NewBinding(key.WithKeys("down"), key.WithHelp("↓", history)),
-		Search:    key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("Ctrl+R", "Search earlier prompts (Ctrl+R again for older)")),
-		Edit:      key.NewBinding(key.WithKeys("ctrl+g"), key.WithHelp("Ctrl+G", "Edit the prompt in $EDITOR")),
+		Submit:   submit,
+		Newline:  newline,
+		Complete: key.NewBinding(key.WithKeys("tab"), key.WithHelp("Tab", "Complete a /command, its argument, or an @<path>")),
+		Prev:     key.NewBinding(key.WithKeys("up"), key.WithHelp("↑", history)),
+		Next:     key.NewBinding(key.WithKeys("down"), key.WithHelp("↓", history)),
+		Search:   key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("Ctrl+R", "Search earlier prompts (Ctrl+R again for older)")),
+		Edit:     key.NewBinding(key.WithKeys("ctrl+g"), key.WithHelp("Ctrl+G", "Edit the prompt in $EDITOR")),
+		// Ctrl+C clears a draft too, but only while nothing is running: mid-turn
+		// it interrupts, and pressed again it quits. This one only ever clears.
+		// A plain control chord, because every terminal can send it.
+		Discard:   key.NewBinding(key.WithKeys("ctrl+x"), key.WithHelp("Ctrl+X", "Clear everything typed, even while the model works")),
 		Dismiss:   key.NewBinding(key.WithKeys("esc"), key.WithHelp("Esc", "Dismiss the file menu, or interrupt the model mid-turn")),
 		Interrupt: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("Ctrl+C", "Interrupt, or clear the line — press twice to quit")),
-		Suspend:   key.NewBinding(key.WithKeys("ctrl+z"), key.WithHelp("Ctrl+Z", "Suspend to the shell (fg to come back)")),
-		Clear:     key.NewBinding(key.WithKeys("ctrl+l"), key.WithHelp("Ctrl+L", "Clear the screen (scrollback is kept)")),
+		Suspend:   key.NewBinding(key.WithKeys("ctrl+z"), key.WithHelp("Ctrl+Z", terminal)),
+		Clear:     key.NewBinding(key.WithKeys("ctrl+l"), key.WithHelp("Ctrl+L", terminal)),
 	}
 }
 
-// helpOrder is the order /help lists the bindings in, including the two the
+// helpOrder is the order /help lists the bindings in, including the three the
 // textarea itself owns. Those are read from its live keymap rather than
 // restated, so the help cannot claim an editing chord the widget does not bind.
 func (k keymap) helpOrder(ta textarea.KeyMap) []key.Binding {
@@ -89,6 +96,8 @@ func (k keymap) helpOrder(ta textarea.KeyMap) []key.Binding {
 		k.Next,
 		k.Search,
 		k.Edit,
+		k.Discard,
+		ta.DeleteWordBackward,
 		ta.DeleteBeforeCursor,
 		ta.DeleteAfterCursor,
 		k.Dismiss,
@@ -144,7 +153,7 @@ func keyHelp(km keymap, ta textarea.KeyMap) string {
 	return b.String()
 }
 
-// chordCase and capitalise exist because two of the rows come from bubbles'
+// chordCase and capitalise exist because some of the rows come from bubbles'
 // own textarea keymap, which writes its help in lower case ("ctrl+u", "delete
 // before cursor"). Restating those bindings in house style would mean claiming
 // chords the widget owns — the drift this file removes — so the presentation

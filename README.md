@@ -178,7 +178,8 @@ between lines and browse history from the first and last line. `Ctrl+R` searches
 backwards as you type: `Ctrl+R` again for an older match, `Enter` to put the
 match in the box to edit, `Esc` to cancel. `Ctrl+G` opens the draft in
 `$VISUAL` or `$EDITOR` (falling back to vi or nano) and puts what you save back
-in the box.
+in the box. `Ctrl+W` deletes the word before the cursor and `Ctrl+X` clears
+everything typed, including while Klaudia is working.
 
 Tab completes a command's argument too: themes, modes, job names for `/logs`,
 `/restart` and `/stopjob`, result numbers for `/last`, pinned files for

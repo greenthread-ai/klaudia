@@ -5,6 +5,11 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **`Ctrl+X` clears everything you have typed**, on every line, and works while
+  Klaudia is busy, when `Ctrl+C` would interrupt instead. `/help` now lists it,
+  and `Ctrl+W` for deleting a word, which already worked but was not mentioned.
+
 ## v0.14.2 — 2027-01-01
 
 ### Changed

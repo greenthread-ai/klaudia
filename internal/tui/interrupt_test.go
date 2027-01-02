@@ -178,6 +178,41 @@ func TestCtrlUReachesTheInput(t *testing.T) {
 	}
 }
 
+// Ctrl+X clears every line of the draft and touches nothing else: mid-turn,
+// Ctrl+C would interrupt, and a second one would quit.
+func TestCtrlXClearsTheDraftInEveryState(t *testing.T) {
+	for _, state := range []uiState{stateIdle, stateRunning, stateAnsweringOther} {
+		m := newTestModel()
+		m.resize(80, 24)
+		m.setState(state)
+		cancelled := false
+		m.turnCancel = func() { cancelled = true }
+		m.input.SetValue("first line\nsecond line\nthird")
+
+		model, cmd := m.onKey(tea.KeyPressMsg{Code: 'x', Mod: tea.ModCtrl})
+		m = model.(*Model)
+		if got := m.input.Value(); got != "" {
+			t.Errorf("state %v: input still %q", state, got)
+		}
+		if cancelled || m.quitArmed || isQuit(cmd) || m.state != state {
+			t.Errorf("state %v: clearing the draft did more than that", state)
+		}
+	}
+}
+
+func TestCtrlWDeletesAWord(t *testing.T) {
+	m := newTestModel()
+	m.resize(80, 24)
+	m.input.SetValue("keep this wrong")
+	m.input.CursorEnd()
+
+	model, _ := m.onKey(tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl})
+	m = model.(*Model)
+	if got := m.input.Value(); got != "keep this " {
+		t.Fatalf("Ctrl+W left %q", got)
+	}
+}
+
 func TestCtrlDDeletesForward(t *testing.T) {
 	m := newTestModel()
 	m.resize(80, 24)
