@@ -5,6 +5,8 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+## v0.15.0 — 2027-01-02
+
 ### Added
 - **`Ctrl+X` clears everything you have typed**, on every line, and works while
   Klaudia is busy, when `Ctrl+C` would interrupt instead. `/help` now lists it,
