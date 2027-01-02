@@ -209,9 +209,15 @@ type Subagents struct {
 	//
 	// Turn it off for a working tree a second checkout cannot reproduce: one
 	// that needs an install step before anything runs, or whose build output
-	// is gitignored and expensive. A worktree starts from the parent's tracked
-	// and untracked files, never its ignored ones.
+	// is gitignored and expensive, if Copy and a WorktreeSetup hook do not
+	// answer it. A worktree starts from the parent's tracked and untracked
+	// files, and of its ignored ones only what Copy names.
 	Worktree *bool `toml:"worktree,omitempty"`
+	// Copy names git-ignored folders to copy into each of those checkouts, such
+	// as "node_modules" or "packages/*/node_modules": paths inside the project.
+	// A project may set it, since it only copies the project's own files into a
+	// checkout of the project.
+	Copy []string `toml:"copy,omitempty"`
 	// Effort is the level sub-agents run at: "low", "medium", "high", "xhigh"
 	// or "max". Unset means inherit the session's level, which is the default
 	// because a quieter sub-agent is a quality trade that should be made
@@ -673,6 +679,9 @@ func merge(dst *Config, src Config) {
 	}
 	if src.Subagents.Worktree != nil {
 		dst.Subagents.Worktree = src.Subagents.Worktree
+	}
+	if src.Subagents.Copy != nil {
+		dst.Subagents.Copy = src.Subagents.Copy
 	}
 	if src.Subagents.Effort != "" {
 		dst.Subagents.Effort = src.Subagents.Effort

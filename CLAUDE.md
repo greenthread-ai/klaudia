@@ -48,7 +48,7 @@ other products (see docs/roadmap.md, "The extraction"); it must not import
 - **textsafe** - Cleans text that reaches the model from files and servers Klaudia did not write (invisible characters out, lengths capped)
 - **gitprobe** - The guard on git commands Klaudia runs on its own (status, diff, checkpoints, worktrees): no fsmonitor, hooks or external diff drivers from the repository's config
 - **skill** - User-defined skills (`.klaudia/skills`)
-- **hooks** - Lifecycle hooks: the five events, project-hook trust, execution
+- **hooks** - Lifecycle hooks: the six events, project-hook trust, execution
 - **memory** - Auto-memory store
 - **doctor** - `/doctor` environment diagnostics
 - **streamjson** - Bidirectional stream-json frontend

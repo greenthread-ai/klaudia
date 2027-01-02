@@ -2,6 +2,9 @@ package cli
 
 import (
 	"context"
+	"fmt"
+	"strings"
+	"time"
 
 	"github.com/greenthread-ai/klaudia/internal/trust"
 	"github.com/greenthread-ai/klaudia/internal/worktree"
@@ -12,18 +15,26 @@ import (
 // (agent.Isolator): the spawner decides when a child needs one, the worktree
 // package knows how to make, land and remove it, and this is the seam between
 // them — here, in the wiring, so neither package imports the other.
-type gitIsolator struct{}
+type gitIsolator struct {
+	// carry is [subagents] copy: the ignored folders each worktree gets.
+	carry []string
+}
 
 // isolator is the configured choice: a worktree each, or nothing when
 // [subagents] worktree = false.
-func isolator(on bool) agent.Isolator {
+func isolator(on bool, carry []string) agent.Isolator {
 	if !on {
 		return nil
 	}
-	return gitIsolator{}
+	return gitIsolator{carry: carry}
 }
 
-func (gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Workspace, error) {
+// CanIsolate is asked before the WorktreeSetup hook runs (agent.worktreesetup).
+func (gitIsolator) CanIsolate(ctx context.Context, root string) bool {
+	return worktree.Supported(ctx, root)
+}
+
+func (g gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Workspace, error) {
 	if !worktree.Supported(ctx, root) {
 		return nil, nil
 	}
@@ -31,22 +42,46 @@ func (gitIsolator) Isolate(ctx context.Context, root, label string) (agent.Works
 	if err != nil {
 		return nil, err
 	}
-	return gitWorkspace{t}, nil
+	return gitWorkspace{t, g.carry}, nil
 }
 
 // Reopen hands back an earlier run's checkout (agent.Reopener), so a resumed
 // sub-agent continues the work it holds instead of starting in a fresh one.
 // project is the directory the run was started from: worktree.Open refuses a
 // checkout Klaudia did not cut for it.
-func (gitIsolator) Reopen(ctx context.Context, project, dir, baseline string) (agent.Workspace, error) {
+func (g gitIsolator) Reopen(ctx context.Context, project, dir, baseline string) (agent.Workspace, error) {
 	t, err := worktree.Open(ctx, project, dir, baseline)
 	if err != nil {
 		return nil, err
 	}
-	return gitWorkspace{t}, nil
+	t.Recarried(g.carry)
+	return gitWorkspace{t, g.carry}, nil
 }
 
-type gitWorkspace struct{ t *worktree.Tree }
+type gitWorkspace struct {
+	t     *worktree.Tree
+	carry []string
+}
+
+// Carry copies the configured folders in, and says what it did.
+func (w gitWorkspace) Carry(ctx context.Context) []string {
+	if len(w.carry) == 0 {
+		return nil
+	}
+	start := time.Now()
+	done, problems := w.t.Carry(ctx, w.carry)
+	var notes []string
+	if len(done) > 0 {
+		notes = append(notes, fmt.Sprintf("copied %s in %s", strings.Join(done, ", "), time.Since(start).Round(100*time.Millisecond)))
+	}
+	for _, p := range problems {
+		notes = append(notes, fmt.Sprintf("(not copied: %v)", p))
+	}
+	return notes
+}
+
+// Carried is what the worktree was given, for the sub-agent's prompt.
+func (w gitWorkspace) Carried() []string { return w.t.Carried() }
 
 // Baseline is the commit the checkout was seeded at, for the run record.
 func (w gitWorkspace) Baseline() string { return w.t.Baseline() }

@@ -48,6 +48,8 @@ type relocation struct {
 	// ignored reports whether an absolute path in the parent's checkout is
 	// git-ignored there (the Workspace answers it). nil: nothing is.
 	ignored func(path string) bool
+	// carried are the ignored folders the worktree has a copy of.
+	carried []string
 	// readOnlyCommand reports whether a shell command only reads. nil: none
 	// is taken to.
 	readOnlyCommand func(cmd string) bool
@@ -248,12 +250,16 @@ func (r *relocation) prompt(p string) string {
 	if r == nil || m == p {
 		return m
 	}
+	carried := ""
+	if len(r.carried) > 0 {
+		carried = " These ignored folders were copied into your worktree, so use them there: " + strings.Join(r.carried, ", ") + "."
+	}
 	return m + "\n\n[The paths above that named " + r.name + " — the lead's checkout — now name " +
 		"the same places in your own git worktree, " + r.dest + ", where you are working. Stay in it: other " +
 		"sub-agents may be changing the lead's checkout, and your changes are merged back into it when you " +
 		"finish. Paths there given to your tools are mapped to the worktree too. Git-ignored files (such as " +
 		".env or node_modules) are not in your worktree: read them at their original paths, but anything you " +
-		"write to one stays in your worktree and is not merged back.]"
+		"write to one stays in your worktree and is not merged back." + carried + "]"
 }
 
 // workspaceOrigin is implemented by a Workspace that knows the checkout it
@@ -306,6 +312,9 @@ func relocationFor(ws Workspace, readOnlyCommand func(string) bool) *relocation 
 			x.ignored = ig.Ignored
 		}
 		x.readOnlyCommand = readOnlyCommand
+	}
+	if c, ok := ws.(workspaceCarried); ok {
+		r.carried = c.Carried()
 	}
 	return r
 }

@@ -540,9 +540,21 @@ they run in plan mode, so they cannot write (under `bypassPermissions` they get
 a checkout like any writer). Anything that could not be applied because the
 file moved underneath is named to you *and* to the model, and the checkout is
 kept so you still have that version. Ignored files are not copied, so a child
-that needs an install step before it can test will pay for it — turn the whole
-thing off with `[subagents] worktree = false` if that is the wrong trade for
-your project.
+that needs an install step before it can test will pay for it, unless you name
+the folders to copy in:
+
+```toml
+# .klaudia/config.toml
+[subagents]
+copy = ["node_modules", "target"]   # git-ignored folders each worktree gets a copy of
+
+[[hooks]]
+event = "WorktreeSetup"             # once, before the first worktree is made
+command = "npm ci"
+```
+
+Or turn the whole thing off with `[subagents] worktree = false`.
+[docs/working-tree.md](docs/working-tree.md) has the details.
 
 `/context` shows what Klaudia has actually read rather than a token percentage,
 and `/pin <path>` keeps a file in context every turn so it survives compaction.
@@ -1156,9 +1168,10 @@ command = "echo \"Branch: $(git branch --show-current)\""
 timeout = "5s"
 ```
 
-Five events, deliberately: `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
-`PostToolUse`, and `Notification` (when Klaudia needs you; see
-[Notifications](#notifications)). The hook is handed a JSON object on stdin using Claude Code's
+Six events, deliberately: `SessionStart`, `UserPromptSubmit`, `PreToolUse`,
+`PostToolUse`, `Notification` (when Klaudia needs you; see
+[Notifications](#notifications)) and `WorktreeSetup` (before sub-agents get
+worktrees). The hook is handed a JSON object on stdin using Claude Code's
 field names (`tool_name`, `tool_input`, `tool_response`, `prompt`, …) so
 existing hook scripts work unedited. Exit **2** blocks and its stderr is the
 reason the model is given; any other non-zero status is a malfunction, reported

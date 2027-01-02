@@ -251,6 +251,9 @@ func (r *Runner) exec(ctx context.Context, h Hook, in Input) (execResult, string
 	runErr := cmd.Run()
 	var res execResult
 	res.stderr = stderr.String()
+	if h.Event == WorktreeSetup {
+		stdout.Reset() // an installer's log, for no one
+	}
 	outText, notice := clamp(stdout.String(), h)
 
 	if o, ok := parseOutput(outText); ok {
@@ -273,7 +276,8 @@ func (r *Runner) exec(ctx context.Context, h Hook, in Input) (execResult, string
 		return execResult{}, notice, nil
 	}
 	var ee *exec.ExitError
-	if errors.As(runErr, &ee) && ee.ExitCode() == blockExit {
+	// Not for WorktreeSetup: 2 is also how make says a build failed.
+	if errors.As(runErr, &ee) && ee.ExitCode() == blockExit && h.Event != WorktreeSetup {
 		res.blocked = true
 		return res, notice, nil
 	}

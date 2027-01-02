@@ -135,7 +135,36 @@ time a sub-agent spawns is a side effect nobody asked for.
 output is what makes a copy expensive, and a tree that builds is a different
 promise from a tree that matches. The consequence is real and worth knowing: a
 child that must run an install step before it can test will pay for it, or
-fail. That is what `[subagents] worktree = false` is for.
+fail. Two settings answer that, and `[subagents] worktree = false` is for a
+project they do not suit.
+
+**`[subagents] copy` names the ones worth having.**
+
+```toml
+[subagents]
+copy = ["node_modules", "packages/*/node_modules", "target"]
+
+[[hooks]]                    # optional: fill them once, before the first worktree
+event = "WorktreeSetup"
+command = "npm ci"
+```
+
+- **Copied, not linked**, so two builds do not write into one folder. macOS
+  clones on APFS, and Linux on Btrfs and XFS, so the blocks are shared until
+  one side changes; elsewhere it is a full copy, in time and in disk, for each
+  sub-agent. **Measured** once (APFS, 20,000 files, 391 MB): 11.5 s cloning
+  file by file against 29.5 s copying. Klaudia clones the folder in one call,
+  which was not timed.
+- **Times are kept**, because build tools judge freshness by them. A tool that
+  records absolute paths (CMake's cache, a Python venv's scripts) may still
+  rebuild or point at the original. Absolute links into the project are pointed
+  at the worktree.
+- **Paths stay inside the project**: no `..`, no symbolic links, nothing of
+  git's. A project's config may therefore set it. What could not be copied is
+  said in the sub-agent's progress and stops nothing.
+- The setup command is a hook, and not a setting of its own, so a
+  repository's takes the approval hooks already have (`docs/hooks.md`).
+- Nothing copied comes back: it is ignored, so it is not part of the change.
 
 ### Coming back
 

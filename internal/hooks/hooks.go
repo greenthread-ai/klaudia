@@ -17,17 +17,19 @@
 // hooks are allowed to block at all — a config file that could grant permission
 // would be a way to turn the gate off by writing a file.
 //
-// # The four events
+// # The events
 //
 // Deliberately few. Claude Code has grown past thirty lifecycle events, and the
 // long tail of them exists to serve one workflow each; every one is a promise
 // about when the loop will call out, which is a promise about the loop's shape.
-// These four are the ones that cannot be expressed any other way:
+// These are the ones that cannot be expressed any other way:
 //
 //   - SessionStart    — before the first request. Adds context.
 //   - UserPromptSubmit — a prompt is about to be sent. Adds context, or blocks.
 //   - PreToolUse      — a tool call is about to run. Blocks.
 //   - PostToolUse     — a tool call finished. Adds feedback to the result.
+//   - Notification    — the user is wanted elsewhere.
+//   - WorktreeSetup   — sub-agents are about to get worktrees.
 //
 // Stop/SubagentStop — "the model thinks it is done, make it keep going" — are
 // absent on purpose: a hook that can deny completion can hang a session, and
@@ -57,11 +59,16 @@ const (
 	// is not focused. It cannot block: it is for telling someone elsewhere
 	// (a phone, a chat), and the payload carries the reason and a message.
 	Notification Event = "Notification"
+	// WorktreeSetup runs in the project, once per session, before the first
+	// sub-agent that works in a git worktree: install or build what
+	// [subagents] copy then copies into each. It cannot block, and its output
+	// is not for the model.
+	WorktreeSetup Event = "WorktreeSetup"
 )
 
 // Events lists every event, in lifecycle order. Used for validation messages
 // and by /doctor.
-var Events = []Event{SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification}
+var Events = []Event{SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Notification, WorktreeSetup}
 
 // canBlock reports whether a refusal from this event's hooks means anything.
 //
@@ -70,7 +77,7 @@ var Events = []Event{SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, No
 // "your SessionStart hook said no" is to tell them and carry on. Treating its
 // exit 2 as a veto would make a typo in a config file look like a broken
 // install.
-func (e Event) canBlock() bool { return e != SessionStart && e != Notification }
+func (e Event) canBlock() bool { return e != SessionStart && e != Notification && e != WorktreeSetup }
 
 // matchesTools reports whether this event's hooks are selected by tool name.
 func (e Event) matchesTools() bool { return e == PreToolUse || e == PostToolUse }
@@ -84,6 +91,10 @@ func (e Event) matchesTools() bool { return e == PreToolUse || e == PostToolUse 
 // genuinely needs longer can say so; the default protects the person who did
 // not think about it.
 const defaultTimeout = 30 * time.Second
+
+// setupTimeout is WorktreeSetup's default: it is there to run installs and
+// builds, and runs once rather than around every tool call.
+const setupTimeout = 10 * time.Minute
 
 // Hook is one compiled, runnable hook.
 type Hook struct {
@@ -146,6 +157,9 @@ func compile(entries []config.Hook, source string, project bool) ([]Hook, []erro
 			continue
 		}
 		h := Hook{Event: ev, Command: cmd, Timeout: defaultTimeout, Source: source, Project: project}
+		if ev == WorktreeSetup {
+			h.Timeout = setupTimeout
+		}
 		if m := strings.TrimSpace(e.Matcher); m != "" {
 			if !ev.matchesTools() {
 				// Not an error worth dropping the hook for, but worth saying:

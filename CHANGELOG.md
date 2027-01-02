@@ -5,6 +5,20 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **Sub-agents can start with your build folders.** Worktrees leave out
+  git-ignored files, so each sub-agent had to install or build from nothing.
+  `[subagents] copy = ["node_modules", "target"]` gives each worktree its own
+  copy.
+- **A `WorktreeSetup` hook** runs once before the first worktree is made, to
+  install or build what is then copied. A repository's asks you first, like its
+  other hooks.
+
+### Changed
+- **On a busy machine, sub-agents that change files start 3 seconds apart.**
+  Starting the same build four times at once took about half as long again as
+  spacing them out, or more.
+
 ## v0.16.0 — 2027-01-02
 
 ### Added

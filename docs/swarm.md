@@ -69,6 +69,15 @@ it was started. The rest queue in order and their rows say so.
 **Assumed:** five, and the ceiling of sixteen. Neither has been measured against
 a provider's rate limits.
 
+**On a busy machine, starts are 3 seconds apart** (`pkg/agent/stagger.go`), for
+sub-agents that get a worktree. Busy is a one-minute load of at least one per
+core. A user asked for it, since a swarm's first act is often the same build
+several times over. **Measured** (2027-01-02, 8 cores, already loaded): four
+identical cold Go builds took 119 s and 145 s started together, 84 s and 78 s
+started 3 s apart, in alternating runs; one alone took 20 s. **Assumed:** that
+it carries over to real sub-agents, whose builds already drift apart as their
+models think, and that 3 s is a good gap; no other was tried.
+
 A foreground sub-agent waits if background ones hold every slot. Sub-agents
 cannot start their own, so nothing holds a slot while waiting for another.
 

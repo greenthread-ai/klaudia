@@ -1837,6 +1837,7 @@ func (l *Loop) dispatchCall(ctx context.Context, tu anthropic.BetaToolUseBlock, 
 	// summary can count the merge as an edit.
 	changes := &changeSink{}
 	ctx = withChangeSink(ctx, changes)
+	ctx = withSetup(ctx, opts, emit)
 	results, err := tool.Execute(ctx, tools.Context{
 		WorkingDir:    opts.WorkingDir,
 		WorkspaceRoot: opts.WorkspaceRoot,

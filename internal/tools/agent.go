@@ -51,6 +51,12 @@ type ForkSpawner interface {
 	SpawnFork(ctx context.Context, subagentType, prompt string, conversation any, progress func(line string)) (string, error)
 }
 
+// WorktreePreparer is a Spawner with something to do in the lead's turn before
+// its first sub-agent that works in a worktree. Optional.
+type WorktreePreparer interface {
+	PrepareWorktrees(ctx context.Context, subagentType string, progress func(line string))
+}
+
 // Agent launches a sub-agent (its own agentic loop with a filtered toolset)
 // and returns its final result, mirroring the JS Agent/Task tool.
 type Agent struct {
@@ -168,6 +174,11 @@ func (a *Agent) Execute(ctx context.Context, tctx Context, raw json.RawMessage) 
 			return fs.SpawnFork(ctx, in.SubagentType, in.Prompt, tctx.Conversation, progress)
 		}
 		return a.spawner.Spawn(ctx, in.SubagentType, in.Prompt, progress)
+	}
+	// Here and not in the sub-agent: a background one no longer has this turn
+	// to ask the user through, and this holds its siblings back until it is done.
+	if p, ok := a.spawner.(WorktreePreparer); ok && strings.TrimSpace(in.Resume) == "" {
+		p.PrepareWorktrees(ctx, in.SubagentType, tctx.Progress)
 	}
 	if in.RunInBackground && tctx.Background != nil {
 		label := in.SubagentType

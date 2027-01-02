@@ -87,8 +87,7 @@ func newEnv(t *testing.T) *Env {
 	// the user's config may name a provider and endpoint (config.projectSafe),
 	// so the project's carries nothing that would be refused.
 	e.Config = filepath.Join(e.Home, ".klaudia")
-	cfg := fmt.Sprintf("provider = \"openai\"\nbaseURL = %q\nmodel = %q\napiKey = \"mock-key\"\ncontextWindow = 128000\n",
-		e.Mock.BaseURL(), mockModel)
+	cfg := userConfigFor(e)
 	for path, data := range map[string]string{
 		filepath.Join(e.Config, "config.toml"):              cfg,
 		filepath.Join(e.Project, ".klaudia", "config.toml"): "contextWindow = 128000\n",
@@ -115,6 +114,12 @@ func newEnv(t *testing.T) *Env {
 		}
 	})
 	return e
+}
+
+// userConfigFor points the user's config at e's mock.
+func userConfigFor(e *Env) string {
+	return fmt.Sprintf("provider = \"openai\"\nbaseURL = %q\nmodel = %q\napiKey = \"mock-key\"\ncontextWindow = 128000\n",
+		e.Mock.BaseURL(), mockModel)
 }
 
 // environ is the child's whole environment. It is built, not inherited, so

@@ -182,13 +182,14 @@ func headlessBackground(ctx context.Context, inbox *agent.Inbox) *agent.Backgrou
 
 // withAgentTool returns a registry that is the base tools plus the Agent tool,
 // wired to a sub-agent spawner that draws from the base tools.
-func withAgentTool(base *tools.Registry, provider api.Provider, model anthropic.Model, perm permission.Context, approver agent.Approver, maxTurns int, deferred map[string]bool, workingDir string, host *hostgate.HostGate, worktrees bool) (*agentWiring, error) {
+func withAgentTool(base *tools.Registry, provider api.Provider, model anthropic.Model, perm permission.Context, approver agent.Approver, maxTurns int, deferred map[string]bool, workingDir string, host *hostgate.HostGate, worktrees bool, carry []string) (*agentWiring, error) {
 	spawner := agent.NewSpawnerWithDeferred(provider, base, model, perm, approver, maxTurns, deferred).
 		WithTypes(subagentTypes).
 		WithHints(config.Hints).
 		WithWorkingDir(workingDir).
 		WithGate(gateFor(host)).
-		WithIsolator(isolator(worktrees)).
+		WithIsolator(isolator(worktrees, carry)).
+		WithStagger(staggerWhenBusy).
 		WithReadOnlyCommand(commandOnlyReads)
 
 	infos := make([]tools.AgentTypeInfo, 0)
@@ -980,6 +981,7 @@ provider = "anthropic"
 # [subagents]
 # worktree = true # a writing sub-agent gets its own git checkout (default)
 # parallel = 5    # how many sub-agents run at once (1-16); /swarm changes it for a session
+# copy = ["node_modules", "target"] # git-ignored folders each checkout gets a copy of
 `
 
 // starterProjectConfig is what --create-config=local writes: only what a
@@ -994,6 +996,10 @@ const starterProjectConfig = `# Klaudia project config: ./.klaudia/config.toml
 # model = "sonnet"
 # effort = "high"   # low | medium | high | xhigh | max
 # theme = "nord"
+
+# Git-ignored folders each sub-agent's worktree gets a copy of:
+# [subagents]
+# copy = ["node_modules", "target"]
 
 # Stricter than the user's settings, for everyone working in this repo:
 # [permissions]
@@ -1676,7 +1682,7 @@ func run(cmd *cobra.Command, opts *options) error {
 		}
 		return out
 	}
-	wiring, err := withAgentTool(base, provider, model, permCtx, approver, opts.maxTurns, deferredTools, cwd, hostGate, cfg.SubagentWorktrees())
+	wiring, err := withAgentTool(base, provider, model, permCtx, approver, opts.maxTurns, deferredTools, cwd, hostGate, cfg.SubagentWorktrees(), cfg.Subagents.Copy)
 	if err != nil {
 		return err
 	}

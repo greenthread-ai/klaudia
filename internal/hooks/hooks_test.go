@@ -415,3 +415,22 @@ func TestNotificationHook(t *testing.T) {
 		}
 	}
 }
+
+// make exits 2 for a failed build, which elsewhere means "block"; an
+// installer's log is long, and for no one.
+func TestWorktreeSetupHook(t *testing.T) {
+	run := func(cmd string) Result {
+		r := New(t.TempDir(), "s", []config.Hook{{Event: "WorktreeSetup", Command: cmd}}, nil)
+		if got := r.All()[0].Timeout; got != setupTimeout {
+			t.Errorf("default timeout = %v", got)
+		}
+		return r.Run(context.Background(), Input{Event: WorktreeSetup}, nil)
+	}
+	if res := run("echo 'no rule' >&2; exit 2"); res.Blocked || len(res.Notices) != 1 ||
+		!strings.Contains(res.Notices[0], "failed") || !strings.Contains(res.Notices[0], "no rule") {
+		t.Errorf("a failed setup = %+v", res)
+	}
+	if res := run("yes | head -c 20000"); res.Context != "" || len(res.Notices) != 0 {
+		t.Errorf("a long log = %d bytes of context, notices %q", len(res.Context), res.Notices)
+	}
+}

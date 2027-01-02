@@ -25,7 +25,8 @@
 //
 // Ignored files are deliberately not copied. node_modules and target/ are
 // build output, they are what makes a copy expensive, and a tree that builds is
-// not the same promise as a tree that matches.
+// not the same promise as a tree that matches. Carry copies the ones the user
+// names.
 //
 // # Coming back
 //
@@ -82,6 +83,8 @@ type Tree struct {
 	// base is the commit holding the parent's working state at creation. The
 	// child's changes are everything that differs from it.
 	base string
+	// carried is what Carry copied in, relative to Root.
+	carried []string
 	// aliases are the spellings of Dir that may appear in the child's output:
 	// the path itself and its symlink-resolved form (on macOS a temp or home
 	// path commonly resolves elsewhere, and a tool that canonicalises would
@@ -657,12 +660,20 @@ func (t *Tree) Remove(ctx context.Context) error {
 // Ignored reports whether path, absolute in the checkout the tree was cut
 // from, is git-ignored there. Ignored files are not copied into the tree
 // (seed), so a child reading one must read the parent's copy. Any failure
-// answers false: the caller then treats the path as an ordinary one.
+// answers false: the caller then treats the path as an ordinary one. So does
+// one under a folder Carry copied, which the child has its own copy of.
 func (t *Tree) Ignored(ctx context.Context, path string) bool {
 	// Through the link, as the lead may spell it, the path is not inside the
 	// repository as far as git is concerned: resolve its directory first.
 	if real, err := filepath.EvalSymlinks(filepath.Dir(path)); err == nil {
 		path = filepath.Join(real, filepath.Base(path))
+	}
+	if root, err := filepath.EvalSymlinks(t.Root); err == nil {
+		for _, c := range t.carried {
+			if have := filepath.Join(root, filepath.FromSlash(c)); path == have || strings.HasPrefix(path, have+string(filepath.Separator)) {
+				return false
+			}
+		}
 	}
 	_, err := run(ctx, t.Root, nil, "check-ignore", "--quiet", "--", path)
 	return err == nil

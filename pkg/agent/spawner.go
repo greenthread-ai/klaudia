@@ -47,6 +47,8 @@ type Spawner struct {
 	spill           tools.SpillStore
 	fallbacks       []anthropic.Model
 	slots           *agentSlots // how many run at once (slots.go)
+	starts          stagger     // spaces out their starts (stagger.go)
+	setup           setupOnce   // the WorktreeSetup hook (worktreesetup.go)
 	runs            RunRecorder // told as each run starts and ends (runrecord.go)
 }
 
@@ -510,6 +512,12 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		ws, dir = w, startDir(w)
 		reportf(progress, "  ↳ resuming in %s", w.Dir())
 	} else if s.isolator != nil && !readOnly && writesFiles(childTools) {
+		// Before the checkout is made, for the reason the slot is.
+		if err := s.starts.wait(ctx, func(d time.Duration) {
+			reportf(progress, "waiting %s to start: this machine is busy", d.Round(time.Second))
+		}); err != nil {
+			return "", err
+		}
 		switch w, err := s.isolator.Isolate(ctx, dir, subagentType); {
 		case err != nil:
 			why = err.Error()
@@ -517,6 +525,11 @@ func (s *Spawner) spawn(ctx context.Context, subagentType, prompt string, histor
 		case w != nil:
 			ws, dir = w, startDir(w)
 			reportf(progress, "  ↳ isolated checkout %s", w.Dir())
+			if c, ok := w.(workspaceCarrier); ok {
+				for _, note := range c.Carry(ctx) {
+					reportf(progress, "  %s", note)
+				}
+			}
 		}
 	}
 	// With nowhere of their own to write, children that change files take

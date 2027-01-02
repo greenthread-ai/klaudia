@@ -40,11 +40,11 @@ it. That ordering is the entire reason hooks are allowed to block at all: a
 config file that could *grant* permission would be a way to switch the host gate
 off by writing a file.
 
-## The five events
+## The six events
 
 Deliberately few. Claude Code has grown past thirty lifecycle events; each one
 is a promise about when the loop will call out, which is a promise about the
-loop's shape. These five cannot be expressed any other way.
+loop's shape. These six cannot be expressed any other way.
 
 | Event | When | Can add context | Can block |
 |---|---|---|---|
@@ -53,6 +53,7 @@ loop's shape. These five cannot be expressed any other way.
 | `PreToolUse` | a tool call is about to run | no | yes |
 | `PostToolUse` | a tool call finished | yes (as feedback on the result) | fails the call |
 | `Notification` | Klaudia needs you and the terminal is not focused (TUI) | no | no |
+| `WorktreeSetup` | once, before the first sub-agent that gets a git worktree | no | no |
 
 `Notification` is for telling someone elsewhere — a phone, a chat — at the
 same moments the terminal notification fires: a permission prompt, a
@@ -62,6 +63,16 @@ payload adds `message` and `notification_type` (`permission`, `question`,
 nowhere: nothing in the session waits for it. A project's `Notification`
 hooks run only once that project's hooks have been approved; there is no one
 to ask at the moment it fires.
+
+`WorktreeSetup` is for installing or building what `[subagents] copy` then
+copies into each worktree ([working-tree.md](working-tree.md)). It runs in the
+project, not in a worktree, and sub-agents wait for it. Once means once per
+Klaudia process, whether it worked or not; one you interrupt runs again next
+time. It does not run in plan mode, for research sub-agents, or where there can
+be no worktree. Any non-zero exit, 2 included, is a failure reported to you
+(`make` exits 2 when a build fails), and the sub-agents start anyway. It is run
+from the main agent's turn, because a repository's hooks need your agreement
+and a sub-agent has no way to ask for it.
 
 `SessionStart` cannot block because there is nothing to block — the session is
 already starting, you asked for it, and the only honest response to "your
@@ -79,10 +90,10 @@ sub-agent starts. Sub-agents run the two tool events and skip
 
 | Field | Meaning |
 |---|---|
-| `event` | one of the five above. A typo is reported, not silently ignored. |
+| `event` | one of the six above. A typo is reported, not silently ignored. |
 | `matcher` | regexp matched against the tool name. Only meaningful for the two tool events; omit to match every tool. |
 | `command` | run through the same shell as the Bash tool (`bash -c`, or `sh -c` where bash is absent), in the project directory. |
-| `timeout` | Go duration (`"5s"`, `"2m"`). Defaults to 30s. |
+| `timeout` | Go duration (`"5s"`, `"2m"`). Defaults to 30s, and to 10m for `WorktreeSetup`. |
 
 Hooks run **one at a time, in declaration order**, yours before the project's.
 They are allowed to have side effects on the working tree — formatting a file is

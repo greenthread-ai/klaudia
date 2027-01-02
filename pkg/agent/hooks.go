@@ -40,12 +40,15 @@ type Hooks interface {
 // HookEvent names a lifecycle point.
 type HookEvent string
 
-// The four points the loop fires hooks at.
+// The points the loop fires hooks at.
 const (
 	HookSessionStart     HookEvent = "SessionStart"
 	HookUserPromptSubmit HookEvent = "UserPromptSubmit"
 	HookPreToolUse       HookEvent = "PreToolUse"
 	HookPostToolUse      HookEvent = "PostToolUse"
+	// HookWorktreeSetup fires once, before the first sub-agent that gets a
+	// workspace of its own (worktreesetup.go).
+	HookWorktreeSetup HookEvent = "WorktreeSetup"
 )
 
 // HookInput is what a hook is told about the moment it runs at.
