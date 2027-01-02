@@ -481,8 +481,8 @@ rest wait for a slot. `/swarm <task>` has Klaudia split a task between them,
 plan mode too, `/swarm 8` changes how many work at once for the session, and `[subagents]
 parallel` in `~/.klaudia/config.toml` sets the default (1–16; a project's config
 may lower it, not raise it). Without the TUI, `--swarm` (or `--swarm=8`) does
-what `/swarm on` does for a `-p`, `--loop` or stream-json run. Each one spends tokens of its own. See
-`docs/swarm.md`.
+what `/swarm on` does for a `-p`, `--loop` or stream-json run. Each one spends
+tokens of its own. See `docs/swarm.md`.
 
 A sub-agent can also be a **fork** (`fork` on the Agent tool): it starts from
 a copy of the conversation so far, so it knows what has been read and decided

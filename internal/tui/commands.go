@@ -46,7 +46,7 @@ var commandList = []cmdInfo{
 	{"/status", "", "Show the current session settings"},
 	{"/config", "", "Show resolved provider/model/sandbox settings"},
 	{"/agents", "[recover]", "List available sub-agent types; recover: sub-agent runs that did not finish"},
-	{"/swarm", "[on|off|n] [task]", "Split work between sub-agents: on for every request, or one task; a number sets how many at once"},
+	{"/swarm", "[on|off|n] [task]", "Split work between sub-agents: on for every request, or one task; a number sets how many at once (in scripts: klaudia -p … --swarm)"},
 	{"/context", "", "Show what Klaudia has in context: pinned, changed, active, recently inspected"},
 	{"/pin", "[path]", "Keep a file in context every turn (survives compaction)"},
 	{"/unpin", "<path>", "Stop pinning a file"},

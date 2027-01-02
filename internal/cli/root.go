@@ -1128,7 +1128,7 @@ func NewRootCommand() *cobra.Command {
 		return usageErrorf("%s", err)
 	})
 	f := cmd.Flags()
-	f.BoolVarP(&opts.print, "print", "p", false, "Non-interactive mode: print result to stdout and exit")
+	f.BoolVarP(&opts.print, "print", "p", false, "Non-interactive mode: print result to stdout and exit. The prompt may be \"/swarm <task>\" or a skill, \"/<name> [arguments]\"")
 	f.StringVar(&opts.model, "model", "", "Model alias (haiku|sonnet|opus) or full model ID")
 	f.BoolVar(&opts.restricted, "restricted", false, "Run without this machine's state: an empty config root (no user config, global instructions, global MCP, skills, approvals or session history), no memory and no hooks — for evals and reproducible runs")
 	f.StringSliceVar(&opts.fallbackModels, "fallback-model", nil, "Model to continue on when the model is overloaded or the provider fails (repeat or comma-separate for a chain; default: config fallbackModels)")
@@ -1147,9 +1147,9 @@ func NewRootCommand() *cobra.Command {
 	f.BoolVar(&opts.partialMessages, "include-partial-messages", false, "Include partial message chunks as they arrive (only with --print and --output-format=stream-json)")
 	f.BoolVar(&opts.login, "login", false, "Store an Anthropic API key for Klaudia (prompted without echo, or piped on stdin) in credentials.json under ~/.klaudia, and exit")
 	f.StringVar(&opts.createConfig, "create-config", "", "Create a starter TOML config and exit: global (~/.klaudia/config.toml) or local (./.klaudia/config.toml)")
-	f.BoolVar(&opts.loop, "loop", false, "Autonomous loop: iterate against the goal spec (PRD.md or .klaudia/GOAL.md) until complete or --max-iterations. Runs unattended, so it needs a mode that does not ask: autonomous (the default) or bypassPermissions; host changes also need --allow-host-changes.")
+	f.BoolVar(&opts.loop, "loop", false, "Autonomous loop: iterate against the goal spec (PRD.md or .klaudia/GOAL.md) until complete or --max-iterations. Runs unattended, so it needs a mode that does not ask: autonomous (the default) or bypassPermissions; host changes also need --allow-host-changes. Exits 0 when the goal is reached, 5 when it stops before that.")
 	f.IntVar(&opts.maxIterations, "max-iterations", 0, "Max iterations for --loop (0 = default 10, hard cap 50)")
-	f.StringVar(&opts.swarm, "swarm", "", "Split work that divides between sub-agents, as /swarm on does: with -p, --loop (several independent steps a round) or --input-format stream-json. --swarm=N also sets how many run at once (1-16). Each spends tokens of its own.")
+	f.StringVar(&opts.swarm, "swarm", "", "Split work that divides between sub-agents, as /swarm on does: with -p, --loop (several independent steps a round) or --input-format stream-json. --swarm=`N` also sets how many run at once (1-16). Each spends tokens of its own.")
 	f.Lookup("swarm").NoOptDefVal = swarmOn // a bare --swarm
 	f.DurationVar(&opts.askTimeout, "ask-timeout", streamjson.DefaultAskTimeout, "With --input-format stream-json: how long a control_request (can_use_tool, ask_user, exit_plan) waits for the client's control_response before it is denied (0 = wait forever)")
 
