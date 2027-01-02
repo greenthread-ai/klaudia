@@ -5,6 +5,20 @@ port mirrors (see `internal/version`).
 
 ## Unreleased
 
+### Added
+- **`--swarm` splits work between sub-agents without the TUI.** It does what
+  `/swarm on` does, for `-p`, `--loop` and stream-json runs; `--swarm=8` also
+  sets how many run at once. Each sub-agent spends tokens of its own.
+- **`/swarm <task>` and your skills work in `-p`**, as in
+  `git diff | klaudia -p "/review"`. They used to reach the model as plain text.
+
+### Changed
+- **`--loop` exits 5 when it stops before the goal is reached**, at
+  `--max-iterations` or because it stalled. It used to exit 0, the same as a
+  finished goal. A script that treats any non-zero exit as a failure will now
+  see these runs as one.
+- **An interrupted `--loop` exits 130**, as `-p` does, and not 1.
+
 ## v0.15.0 — 2027-01-02
 
 ### Added

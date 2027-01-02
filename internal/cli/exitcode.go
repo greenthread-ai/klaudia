@@ -32,6 +32,11 @@ const (
 	// no way to get agreement. Re-running with --allow-host-changes is the
 	// answer, and an automation can decide that for itself.
 	ExitHostChangeBlocked = 4
+	// ExitGoalUnfinished — --loop stopped, at --max-iterations or because its
+	// rounds made no commits, with the goal not reached. What was done is
+	// committed and the spec says what is left, so running it again carries on.
+	// It was 0, which a script could not tell from a finished goal.
+	ExitGoalUnfinished = 5
 	// ExitInterrupted — SIGINT or SIGTERM. 130 is the shell convention for
 	// "terminated by SIGINT" and tools that read exit codes already know it.
 	ExitInterrupted = 130

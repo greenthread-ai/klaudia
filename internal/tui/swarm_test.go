@@ -89,10 +89,10 @@ func TestStartupTipShowsInTheBanner(t *testing.T) {
 
 // Without git the prompt says that changes cannot be split between worktrees.
 func TestSwarmPromptWithoutWorktrees(t *testing.T) {
-	if p := swarmPrompt(5, "x", false); !strings.Contains(p, "there are no worktrees") || !strings.Contains(p, "Do not run git init") {
+	if p := goal.SwarmTaskPrompt("x", goal.Swarm{Parallel: 5}); !strings.Contains(p, "there are no worktrees") || !strings.Contains(p, "Do not run git init") {
 		t.Errorf("not told:\n%s", p)
 	}
-	if p := swarmPrompt(5, "x", true); strings.Contains(p, "no worktrees") {
+	if p := goal.SwarmTaskPrompt("x", goal.Swarm{Parallel: 5, Worktrees: true}); strings.Contains(p, "no worktrees") {
 		t.Errorf("told in a repository:\n%s", p)
 	}
 }

@@ -49,7 +49,7 @@ func TestExitCodesAreDistinct(t *testing.T) {
 	for name, code := range map[string]int{
 		"ExitOK": ExitOK, "ExitError": ExitError, "ExitUsage": ExitUsage,
 		"ExitMaxTurns": ExitMaxTurns, "ExitHostChangeBlocked": ExitHostChangeBlocked,
-		"ExitInterrupted": ExitInterrupted,
+		"ExitGoalUnfinished": ExitGoalUnfinished, "ExitInterrupted": ExitInterrupted,
 	} {
 		if prev, dup := seen[code]; dup {
 			t.Errorf("%s and %s share exit code %d", prev, name, code)

@@ -26,6 +26,7 @@ import (
 	"github.com/greenthread-ai/klaudia/internal/browser"
 	"github.com/greenthread-ai/klaudia/internal/config"
 	"github.com/greenthread-ai/klaudia/internal/doctor"
+	"github.com/greenthread-ai/klaudia/internal/goal"
 	"github.com/greenthread-ai/klaudia/internal/hooks"
 	"github.com/greenthread-ai/klaudia/internal/hostgate"
 	"github.com/greenthread-ai/klaudia/internal/lsp"
@@ -41,6 +42,7 @@ import (
 	"github.com/greenthread-ai/klaudia/internal/trust"
 	"github.com/greenthread-ai/klaudia/internal/tui"
 	"github.com/greenthread-ai/klaudia/internal/version"
+	"github.com/greenthread-ai/klaudia/internal/worktree"
 	"github.com/greenthread-ai/klaudia/pkg/agent"
 	"github.com/greenthread-ai/klaudia/pkg/api"
 	"github.com/greenthread-ai/klaudia/pkg/compaction"
@@ -1036,6 +1038,7 @@ func createConfig(scope, cwd string) (string, error) {
 // options holds parsed CLI flags, mirroring the JS commander surface
 // (08-entry.js setupCommander). Only the Phase 0 subset is wired so far.
 type options struct {
+	swarm            string // --swarm's raw value; "" when not given (parseSwarm)
 	print            bool
 	prompt           string
 	model            string
@@ -1104,6 +1107,9 @@ func NewRootCommand() *cobra.Command {
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := swarmValueApart(opts.swarm, args); err != nil {
+				return err
+			}
 			// A positional prompt is shorthand for -p "<prompt>".
 			if opts.prompt == "" && len(args) > 0 {
 				opts.prompt = args[0]
@@ -1143,6 +1149,8 @@ func NewRootCommand() *cobra.Command {
 	f.StringVar(&opts.createConfig, "create-config", "", "Create a starter TOML config and exit: global (~/.klaudia/config.toml) or local (./.klaudia/config.toml)")
 	f.BoolVar(&opts.loop, "loop", false, "Autonomous loop: iterate against the goal spec (PRD.md or .klaudia/GOAL.md) until complete or --max-iterations. Runs unattended, so it needs a mode that does not ask: autonomous (the default) or bypassPermissions; host changes also need --allow-host-changes.")
 	f.IntVar(&opts.maxIterations, "max-iterations", 0, "Max iterations for --loop (0 = default 10, hard cap 50)")
+	f.StringVar(&opts.swarm, "swarm", "", "Split work that divides between sub-agents, as /swarm on does: with -p, --loop (several independent steps a round) or --input-format stream-json. --swarm=N also sets how many run at once (1-16). Each spends tokens of its own.")
+	f.Lookup("swarm").NoOptDefVal = swarmOn // a bare --swarm
 	f.DurationVar(&opts.askTimeout, "ask-timeout", streamjson.DefaultAskTimeout, "With --input-format stream-json: how long a control_request (can_use_tool, ask_user, exit_plan) waits for the client's control_response before it is denied (0 = wait forever)")
 
 	return cmd
@@ -1232,7 +1240,17 @@ func run(cmd *cobra.Command, opts *options) error {
 			return usageErrorf("--loop only supports --output-format text")
 		}
 	}
+	swarmLimit, err := parseSwarm(opts.swarm)
+	if err != nil {
+		return err
+	}
+	if opts.swarm != "" && interactive {
+		return usageErrorf("--swarm is for -p, --loop and --input-format stream-json; in a session, type /swarm on")
+	}
 	if opts.inputFormat == "acp" {
+		if opts.swarm != "" {
+			return usageErrorf("--input-format acp does not support --swarm")
+		}
 		if format != FormatText {
 			// ACP owns stdout: every byte on it is a JSON-RPC frame. A renderer
 			// writing there too would interleave with the protocol and the
@@ -1698,6 +1716,9 @@ func run(cmd *cobra.Command, opts *options) error {
 		}
 		wiring.spawner.SetParallel(n)
 	}
+	if swarmLimit > 0 {
+		wiring.spawner.SetParallel(swarmLimit)
+	}
 	// The child runs the parent's model, so it gets the parent's resolved
 	// sizing rather than re-deriving it from the offline table — otherwise a
 	// provider-reported cap or a maxTokens override is lost on exactly the
@@ -1866,6 +1887,9 @@ func run(cmd *cobra.Command, opts *options) error {
 	// now comes from agent.Turn.Apply and the per-mode half from turnSettings,
 	// which is small enough to read at a glance and lists only what genuinely
 	// differs between modes.
+	// --swarm holds for the whole run, in every frontend that takes it. Without
+	// it those frontends leave a resumed conversation's setting alone.
+	swarmFlag := opts.swarm != ""
 	baseOptions := func(turn agent.Turn, s turnSettings) agent.Options {
 		// Stamp the resolved sizing on the transcript before the turn runs.
 		// Here rather than at transcript construction because this is the one
@@ -1900,6 +1924,9 @@ func run(cmd *cobra.Command, opts *options) error {
 			FallbackModels:  fallbacks(s.Model),
 		}
 		turn.Apply(&opts)
+		if swarmFlag {
+			opts.Swarm = func() bool { return true }
+		}
 		opts.DescribeSystemChange = prompt.Changes
 		return opts
 	}
@@ -2193,7 +2220,15 @@ func run(cmd *cobra.Command, opts *options) error {
 		// is marked closing (exitContext), so an exit reads as one.
 		exitCtx, stopRuns := exitContext(ctx, runStore)
 		defer stopRuns()
+		var swarm func() goal.Swarm
+		if swarmFlag {
+			swarm = func() goal.Swarm {
+				return goal.Swarm{Parallel: wiring.spawner.Parallel(),
+					Worktrees: cfg.SubagentWorktrees() && worktree.Supported(ctx, cwd)}
+			}
+		}
 		return runGoalLoop(exitCtx, cmd, loopRun{
+			swarm: swarm,
 			run: func(ctx context.Context, turn agent.Turn) (agent.Result, error) {
 				admitMCP(ctx, turn)
 				return loop.Run(ctx, baseOptions(turn, turnSettings{
@@ -2214,6 +2249,10 @@ func run(cmd *cobra.Command, opts *options) error {
 			render:     r,
 			background: headlessBackground(exitCtx, jobInbox),
 		})
+	}
+
+	if opts.prompt, err = expandPrintPrompt(opts.prompt, skills, wiring.spawner, worktree.Supported(ctx, cwd), cmd.ErrOrStderr()); err != nil {
+		return err
 	}
 
 	// Single-shot headless run. For stream-json output, emit JS-compatible

@@ -179,8 +179,25 @@ what was verified and make **one** commit. Without worktrees the sub-agents
 only read and research, and the main agent makes the changes. Each round picks
 its prompt afresh, so `/swarm on` mid-run applies from the next round. With
 swarm mode off the single-step prompt is byte-for-byte what it was (pinned by
-`TestSingleStepPromptsGolden`). The headless `--loop` has no swarm switch and
-always takes the single-step prompt.
+`TestSingleStepPromptsGolden`). The headless `--loop` takes the
+single-step prompt unless it was given `--swarm`.
+
+## Without the TUI: `--swarm`
+
+`/swarm` is a TUI command, so until 2027-01-02 a script had no way to ask for
+any of this, though `-p` and `--loop` could already run sub-agents and wait for
+them. `--swarm` is swarm mode for the whole run, with `-p`, `--loop` (whose
+rounds become swarm rounds) and `--input-format stream-json`. `--swarm=N` also
+sets the limit. Off by default, for the tokens.
+
+- **The value needs the `=`.** `--swarm 5 "task"` would run the prompt `5` and
+  drop the task, so a bare number beside `--swarm` is a usage error.
+- **`-p "/swarm [n] <task>"`** is the one-task form, with the prompt the TUI
+  uses (`goal.SwarmTaskPrompt`). `/<skill>` is expanded as well. The other
+  built-ins act on a session's screen or state and are sent to the model as
+  text, as is any other prompt that starts with a slash: it may be a path.
+- **Not in the TUI or ACP.** The TUI has `/swarm on`; ACP keeps sub-agents in
+  the foreground. Both refuse the flag rather than ignore it.
 
 ## What a round cost
 

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os/exec"
@@ -40,6 +41,18 @@ type loopRun struct {
 	// -p path uses (headlessBackground). Nil gets one with no onDone, which
 	// only loses a result a cancelled round abandoned.
 	background *agent.Background
+	// swarm, if set (--swarm), is how each round may fan out, asked as the
+	// round starts: the first commit can make worktrees possible mid-run. Nil
+	// keeps every round to a single step.
+	swarm func() goal.Swarm
+}
+
+// roundPrompt is the prompt for an ordinary round.
+func (p loopRun) roundPrompt(specPath string) string {
+	if p.swarm == nil {
+		return goal.IterationPrompt(specPath)
+	}
+	return goal.SwarmIterationPrompt(specPath, p.swarm())
 }
 
 // goalRetryBackoff is how long the goal loop waits before each retry of an
@@ -72,6 +85,7 @@ func retryTransient(ctx context.Context, errOut io.Writer, what string, turn fun
 // each iteration re-orienting from the spec + git with a fresh context (progress
 // lives in files and commits, not the conversation window), until the model
 // reports completion, the iteration cap is hit, or it stalls (no new commits).
+// The last two end in ExitGoalUnfinished.
 func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 	specText, specPath, _ := goal.Read(p.cwd)
 	if strings.TrimSpace(specText) == "" {
@@ -145,11 +159,11 @@ func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 		fmt.Fprintf(errOut, "↻ iteration %d/%d\n", i, iters)
 		round, rounds = goal.Cost{}, i
 		res, err := retryTransient(ctx, errOut, fmt.Sprintf("iteration %d", i), func() (agent.Result, error) {
-			return runTurn(goal.IterationPrompt(specPath))
+			return runTurn(p.roundPrompt(specPath))
 		})
 		fmt.Fprintln(errOut, goal.RoundCost(i, round))
 		if err != nil {
-			return err
+			return loopError(err)
 		}
 		if goal.IsComplete(res.Text) {
 			fmt.Fprintf(errOut, "✓ goal complete in %s\n", countOf(i, "iteration"))
@@ -173,11 +187,19 @@ func runGoalLoop(ctx context.Context, cmd *cobra.Command, p loopRun) error {
 	if _, err := retryTransient(ctx, errOut, "the summary", func() (agent.Result, error) {
 		return runTurn(goal.WrapUpPrompt(specPath))
 	}); err != nil {
-		return err
+		return loopError(err)
 	}
 	fmt.Fprintf(errOut, "stopped; goal not yet complete. Progress recorded in %s — re-run to resume.\n", specPath)
 	mergeHint()
-	return nil
+	return exitError{ExitGoalUnfinished} // the line above is the reason
+}
+
+// loopError gives an interrupted run the exit code -p gives one.
+func loopError(err error) error {
+	if errors.Is(err, context.Canceled) {
+		return exitError{ExitInterrupted}
+	}
+	return err
 }
 
 // goalTurn is the agent.Turn for one goal-loop round (or the wrap-up): fresh

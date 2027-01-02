@@ -336,6 +336,12 @@ git diff | ./klaudia -p "Review this change"
 # Unattended, including changes to this machine
 klaudia -p "Install and configure nginx" --allow-host-changes
 
+# Split the work between sub-agents, up to 8 at once (--swarm alone uses your default)
+klaudia -p "Audit every package for unchecked errors" --swarm=8
+
+# /swarm <task> and your skills work as prompts too
+git diff | klaudia -p "/review"
+
 # Stream events as JSON (tool calls, results) as they happen
 klaudia -p "Explain the build" --output-format stream-json --verbose
 
@@ -474,7 +480,8 @@ rest wait for a slot. `/swarm <task>` has Klaudia split a task between them,
 `/swarm on` has it do so for every request that divides until `/swarm off`, in
 plan mode too, `/swarm 8` changes how many work at once for the session, and `[subagents]
 parallel` in `~/.klaudia/config.toml` sets the default (1–16; a project's config
-may lower it, not raise it). Each one spends tokens of its own. See
+may lower it, not raise it). Without the TUI, `--swarm` (or `--swarm=8`) does
+what `/swarm on` does for a `-p`, `--loop` or stream-json run. Each one spends tokens of its own. See
 `docs/swarm.md`.
 
 A sub-agent can also be a **fork** (`fork` on the Agent tool): it starts from
@@ -540,8 +547,10 @@ your project.
 `/context` shows what Klaudia has actually read rather than a token percentage,
 and `/pin <path>` keeps a file in context every turn so it survives compaction.
 
-Headless runs exit with codes an automation can branch on — notably **4** for
-"needed a host change and had no way to ask".
+Headless runs exit with codes an automation can branch on: **0** done, **1**
+failed, **2** wrong usage, **3** stopped at `--max-turns`, **4** needed a host
+change and had no way to ask (`-p`), **5** `--loop` stopped before the goal was
+reached, **130** interrupted.
 
 The terminal-UX specs this was built against, and the places the implementation
 deliberately went a different way, are recorded in
@@ -1237,7 +1246,8 @@ Two complementary modes for working toward an objective:
     in the cwd and a mode that does not ask — autonomous, the default, or
     bypassPermissions — plus `--allow-host-changes` if the work changes this
     machine, and also stops if it stalls (no new commits for a few
-    iterations).
+    iterations). It exits 5 if it stops before the goal is reached, and 0 only
+    when it is. With `--swarm`, each iteration takes several independent steps.
 
 ## Project instructions (AGENTS.md / CLAUDE.md)
 

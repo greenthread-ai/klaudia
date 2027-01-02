@@ -119,8 +119,8 @@ func TestGoalLoopPrintsRoundAndRunCost(t *testing.T) {
 		iterations: 2,
 		render:     NewRenderer(FormatText, io.Discard),
 	})
-	if err != nil {
-		t.Fatal(err)
+	if exitCodeFor(err) != ExitGoalUnfinished {
+		t.Fatalf("err = %v, want the unfinished-goal exit code", err)
 	}
 	out := errOut.String()
 	c := goal.CostOf(round)
